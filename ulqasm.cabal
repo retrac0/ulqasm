@@ -28,6 +28,39 @@ library
     filepath,
     text
 
+executable ulqas
+  main-is:          Ulqas.hs
+  hs-source-dirs:   app
+  default-language: GHC2021
+  build-depends:
+    base >= 4.16 && < 5,
+    containers,
+    filepath,
+    text,
+    ulqasm
+
+executable ulqld
+  main-is:          Ulqld.hs
+  hs-source-dirs:   app
+  default-language: GHC2021
+  build-depends:
+    base >= 4.16 && < 5,
+    text,
+    ulqasm
+
+executable runner
+  main-is:          Runner.hs
+  hs-source-dirs:   test
+  default-language: GHC2021
+  build-depends:
+    base >= 4.16 && < 5,
+    containers,
+    directory,
+    filepath,
+    process,
+    text,
+    ulqasm
+
 test-suite ulqasm-test
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
@@ -36,6 +69,10 @@ test-suite ulqasm-test
   ghc-options:      -Wall -Wcompat
   build-depends:
     base >= 4.16 && < 5,
+    containers,
+    directory,
+    filepath,
+    process,
     tasty       >= 1.4  && < 1.6,
     tasty-hunit >= 0.10 && < 0.11,
     text,
