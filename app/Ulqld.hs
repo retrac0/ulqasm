@@ -8,19 +8,18 @@ import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
 import System.IO (hPutStrLn, stderr)
 
-import Ulqasm.Assemble (writeBinary, writeReadmemb)
+import Ulqasm.Assemble (writeBinary)
 import Ulqasm.Link
-import Ulqasm.Target (rrisc12Target)
+import Ulqasm.Target (oisc32Target)
 
 data Opts = Opts
   { optOutput   :: FilePath
   , optTextBase :: Int
-  , optReadmemb :: Bool
   , optInputs   :: [FilePath]
   }
 
 defaultOpts :: Opts
-defaultOpts = Opts "a.out" 0 False []
+defaultOpts = Opts "a.out" 0 []
 
 main :: IO ()
 main = do
@@ -36,7 +35,6 @@ die msg = hPutStrLn stderr ("ulqld: " ++ msg) >> exitWith (ExitFailure 1)
 parseArgs :: [String] -> Opts -> Either String Opts
 parseArgs [] opts = Right opts
 parseArgs (a:as) opts = case a of
-  "--readmemb" -> parseArgs as opts{optReadmemb = True}
   "-o" -> case as of
     (o:rest) -> parseArgs rest opts{optOutput = o}
     []       -> Left "-o requires an argument"
@@ -58,10 +56,7 @@ parseAddr s = case s of
 run :: Opts -> IO ()
 run opts = do
   let lopts = defaultLinkOptions{loSectionBases = [("text", optTextBase opts)]}
-  result <- linkFiles rrisc12Target lopts (optInputs opts)
+  result <- linkFiles oisc32Target lopts (optInputs opts)
   case result of
     Left err -> die (T.unpack (formatLinkError err))
-    Right lr ->
-      if optReadmemb opts
-        then writeReadmemb rrisc12Target (optOutput opts) (lrWords lr)
-        else writeBinary   rrisc12Target (optOutput opts) (lrWords lr)
+    Right lr -> writeBinary oisc32Target (optOutput opts) (lrWords lr)

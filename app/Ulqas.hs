@@ -12,19 +12,18 @@ import System.IO (hPutStrLn, stderr)
 
 import Ulqasm.Assemble
 import Ulqasm.Object (writeObjectFile)
-import Ulqasm.Target (rrisc12Target)
+import Ulqasm.Target (oisc32Target)
 
 data Opts = Opts
-  { optOutput   :: Maybe FilePath
-  , optIncDirs  :: [FilePath]
-  , optDefines  :: M.Map T.Text T.Text
-  , optCompile  :: Bool
-  , optReadmemb :: Bool
-  , optInput    :: Maybe FilePath
+  { optOutput  :: Maybe FilePath
+  , optIncDirs :: [FilePath]
+  , optDefines :: M.Map T.Text T.Text
+  , optCompile :: Bool
+  , optInput   :: Maybe FilePath
   }
 
 defaultOpts :: Opts
-defaultOpts = Opts Nothing [] M.empty False False Nothing
+defaultOpts = Opts Nothing [] M.empty False Nothing
 
 main :: IO ()
 main = do
@@ -40,8 +39,7 @@ parseArgs [] opts = case optInput opts of
   Nothing -> Left "no input file"
   Just _  -> Right opts
 parseArgs (a:as) opts = case a of
-  "-c"         -> parseArgs as opts{optCompile = True}
-  "--readmemb" -> parseArgs as opts{optReadmemb = True}
+  "-c" -> parseArgs as opts{optCompile = True}
   "-o" -> case as of
     (o:rest) -> parseArgs rest opts{optOutput = Just o}
     []       -> Left "-o requires an argument"
@@ -71,16 +69,13 @@ run opts = do
   if optCompile opts
     then do
       let out = fromMaybe (src -<.> "o") (optOutput opts)
-      result <- assembleFileToObject rrisc12Target src (optIncDirs opts) (optDefines opts)
+      result <- assembleFileToObject oisc32Target src (optIncDirs opts) (optDefines opts)
       case result of
         Left err  -> die (T.unpack (formatAsmError err))
-        Right obj -> writeObjectFile rrisc12Target out obj
+        Right obj -> writeObjectFile out obj
     else do
       let out = fromMaybe (src -<.> "bin") (optOutput opts)
-      result <- assembleFile rrisc12Target src (optIncDirs opts) (optDefines opts)
+      result <- assembleFile oisc32Target src (optIncDirs opts) (optDefines opts)
       case result of
         Left err -> die (T.unpack (formatAsmError err))
-        Right ar ->
-          if optReadmemb opts
-            then writeReadmemb rrisc12Target out (arWords ar)
-            else writeBinary   rrisc12Target out (arWords ar)
+        Right ar -> writeBinary oisc32Target out (arWords ar)

@@ -1,9 +1,9 @@
 cabal-version:      3.0
 name:               ulqasm
-version:            0.1.0.0
-synopsis:           Multi-target assembler and linker (RRISC12 backend)
+version:            0.2.0.0
+synopsis:           Assembler and linker for a 32-bit single-instruction machine
 license:            MIT
-author:             rrisc
+author:             joel
 build-type:         Simple
 
 library
@@ -12,7 +12,7 @@ library
     Ulqasm.Object
     Ulqasm.Link
     Ulqasm.Assemble
-    Ulqasm.RRisc12.Literals
+    Ulqasm.Sim
   other-modules:
     Ulqasm.Assemble.Types
     Ulqasm.Assemble.Expr
@@ -48,19 +48,6 @@ executable ulqld
     text,
     ulqasm
 
-executable runner
-  main-is:          Runner.hs
-  hs-source-dirs:   test
-  default-language: GHC2021
-  build-depends:
-    base >= 4.16 && < 5,
-    containers,
-    directory,
-    filepath,
-    process,
-    text,
-    ulqasm
-
 test-suite ulqasm-test
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
@@ -69,11 +56,13 @@ test-suite ulqasm-test
   ghc-options:      -Wall -Wcompat
   build-depends:
     base >= 4.16 && < 5,
+    bytestring,
     containers,
     directory,
     filepath,
     process,
     tasty       >= 1.4  && < 1.6,
     tasty-hunit >= 0.10 && < 0.11,
+    temporary   >= 1.3  && < 1.4,
     text,
     ulqasm
