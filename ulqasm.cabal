@@ -1,0 +1,42 @@
+cabal-version:      3.0
+name:               ulqasm
+version:            0.1.0.0
+synopsis:           Multi-target assembler and linker (RRISC12 backend)
+license:            MIT
+author:             rrisc
+build-type:         Simple
+
+library
+  exposed-modules:
+    Ulqasm.Target
+    Ulqasm.Object
+    Ulqasm.Link
+    Ulqasm.Assemble
+    Ulqasm.RRisc12.Literals
+  other-modules:
+    Ulqasm.Assemble.Types
+    Ulqasm.Assemble.Expr
+    Ulqasm.Assemble.Preprocess
+  hs-source-dirs:   src
+  default-language: GHC2021
+  ghc-options:      -Wall -Wcompat
+  build-depends:
+    base >= 4.16 && < 5,
+    bytestring,
+    containers,
+    directory,
+    filepath,
+    text
+
+test-suite ulqasm-test
+  type:             exitcode-stdio-1.0
+  hs-source-dirs:   test
+  main-is:          Main.hs
+  default-language: GHC2021
+  ghc-options:      -Wall -Wcompat
+  build-depends:
+    base >= 4.16 && < 5,
+    tasty       >= 1.4  && < 1.6,
+    tasty-hunit >= 0.10 && < 0.11,
+    text,
+    ulqasm
