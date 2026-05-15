@@ -3,8 +3,11 @@
 module Ulqasm.Assemble (
   assembleFile,
   assembleFileToObject,
+  assembleText,
+  assembleTextToObject,
   AsmResult (..),
   formatListing,
+  binaryBytes,
   writeBinary,
   writeReadmemb,
   ListingEntry (..),
@@ -21,8 +24,6 @@ import qualified Data.Text.IO as TIO
 import qualified Data.Text.Encoding as TE
 import qualified Data.Map.Strict as M
 import qualified Data.ByteString as BS
-import qualified Data.ByteString.Builder as B
-import qualified Data.ByteString.Lazy as BL
 import qualified Data.IntMap.Strict as IM
 import Data.List (nub)
 import Data.Word (Word8)
@@ -812,15 +813,19 @@ data AsmResult = AsmResult
 
 preFrontend
   :: Target
-  -> FilePath
+  -> Either Text FilePath
   -> [FilePath]
   -> M.Map Text Text
   -> IO (Either AsmError ([Stmt], M.Map Text Int, [RawLine]))
-preFrontend tgt srcPath incDirs cliDefines = do
-  absPath <- resolvePath srcPath
-  source <- TIO.readFile absPath
-  seen0 <- Set.singleton <$> resolvePath absPath
-  eraw <- expandIncludes source (Just absPath) seen0 incDirs
+preFrontend tgt src incDirs cliDefines = do
+  (source, mPath, seen) <- case src of
+    Left text -> return (text, Nothing, Set.empty)
+    Right path -> do
+      absPath <- resolvePath path
+      text <- TIO.readFile absPath
+      seen0 <- Set.singleton <$> resolvePath absPath
+      return (text, Just absPath, seen0)
+  eraw <- expandIncludes source mPath seen incDirs
   case eraw of
     Left e -> return (Left e)
     Right raw0 -> return $ do
@@ -836,9 +841,9 @@ preFrontend tgt srcPath incDirs cliDefines = do
       let labelsPre = labelsFromStmts stmts0
       Right (stmts0, labelsPre, flat)
 
-assembleFile :: Target -> FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError AsmResult)
-assembleFile tgt srcPath incDirs cliDefines = do
-  e <- preFrontend tgt srcPath incDirs cliDefines
+assemble :: Target -> Either Text FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError AsmResult)
+assemble tgt src incDirs cliDefines = do
+  e <- preFrontend tgt src incDirs cliDefines
   case e of
     Left err -> return (Left err)
     Right (stmts0, _, flat) -> return $ do
@@ -846,17 +851,24 @@ assembleFile tgt srcPath incDirs cliDefines = do
       (words1, listing) <- encodeProgram tgt stmts1 labels
       Right $ AsmResult words1 flat listing labels
 
-assembleFileToObject
-  :: Target
-  -> FilePath
-  -> [FilePath]
-  -> M.Map Text Text
-  -> IO (Either AsmError ObjectFile)
-assembleFileToObject tgt srcPath incDirs cliDefines = do
-  e <- preFrontend tgt srcPath incDirs cliDefines
+assembleToObject :: Target -> Either Text FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError ObjectFile)
+assembleToObject tgt src incDirs cliDefines = do
+  e <- preFrontend tgt src incDirs cliDefines
   case e of
     Left err -> return (Left err)
     Right (stmts0, _, flat) -> return (encodeToObject tgt stmts0 flat)
+
+assembleFile :: Target -> FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError AsmResult)
+assembleFile tgt path = assemble tgt (Right path)
+
+assembleText :: Target -> Text -> [FilePath] -> M.Map Text Text -> IO (Either AsmError AsmResult)
+assembleText tgt source = assemble tgt (Left source)
+
+assembleFileToObject :: Target -> FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError ObjectFile)
+assembleFileToObject tgt path = assembleToObject tgt (Right path)
+
+assembleTextToObject :: Target -> Text -> [FilePath] -> M.Map Text Text -> IO (Either AsmError ObjectFile)
+assembleTextToObject tgt source = assembleToObject tgt (Left source)
 
 formatListing :: [RawLine] -> [ListingEntry] -> IO Text
 formatListing flatLines entries = do
@@ -896,13 +908,16 @@ formatListing flatLines entries = do
       (_, linesOut) = go "" Set.empty flatLines 0
   return $ T.intercalate "\n" linesOut
 
-writeBinary :: Target -> FilePath -> [Int] -> IO ()
-writeBinary tgt path ws = BL.writeFile path (B.toLazyByteString (mconcat (map wordBuilder ws)))
+binaryBytes :: Target -> [Int] -> [Word8]
+binaryBytes tgt ws = concatMap wordBytes ws
   where
     wm = tWordMask tgt
-    wordBuilder w =
+    wordBytes w =
       let x = w .&. wm
-       in B.word8 (fromIntegral (x .&. 0xFF)) <> B.word8 (fromIntegral ((x `shiftR` 8) .&. 0x0F))
+       in [fromIntegral (x .&. 0xFF), fromIntegral ((x `shiftR` 8) .&. 0x0F)]
+
+writeBinary :: Target -> FilePath -> [Int] -> IO ()
+writeBinary tgt path = BS.writeFile path . BS.pack . binaryBytes tgt
 
 writeReadmemb :: Target -> FilePath -> [Int] -> IO ()
 writeReadmemb tgt path ws = writeFile path (unlines [pad (w .&. tWordMask tgt) | w <- ws])
