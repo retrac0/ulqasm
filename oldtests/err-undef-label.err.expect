@@ -1,1 +1,0 @@
-/home/joel/rrisc/tools/tests/asm/err-undef-label.s:1: undefined label 'foo'

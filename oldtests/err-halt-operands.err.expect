@@ -1,1 +1,0 @@
-/home/joel/rrisc/tools/tests/asm/err-halt-operands.s:1: 'halt' expects 0 operand(s), got 1

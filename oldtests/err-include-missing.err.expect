@@ -1,1 +1,0 @@
-/home/joel/rrisc/tools/tests/asm/err-include-missing.s:1: cannot open included file 'no_such_file.inc': [Errno 2] No such file or directory: '/home/joel/rrisc/tools/tests/asm/no_such_file.inc'

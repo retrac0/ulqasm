@@ -1,1 +1,0 @@
-/home/joel/rrisc/tools/tests/asm/err-ifdef-unterminated.s:2: unterminated %ifdef/%ifeq/%ifneq: missing %endif
