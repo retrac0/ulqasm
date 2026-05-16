@@ -19,6 +19,7 @@ import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Ulqasm.Assemble
   ( AsmError (..)
   , AsmResult (..)
+  , assembleFile
   , assembleText
   , assembleTextToObject
   , binaryBytes
@@ -82,14 +83,25 @@ assertSimIO src maxCycles input checks expectedOutput = do
   r <- assembleText oisc32Target src [] M.empty
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))
-    Right ar ->
-      case simulate maxCycles (arWords ar) input of
-        SimError msg -> assertFailure ("simulator error: " ++ msg)
-        SimMaxCycles {} -> assertFailure "simulator exceeded max cycles without halting"
-        SimOK { srMem = mem, srOutput = out } -> do
-          forM_ checks $ \(addr, expected) ->
-            IM.findWithDefault 0 addr mem @?= expected
-          out @?= expectedOutput
+    Right ar -> assertSimOnWords (arWords ar) maxCycles input checks expectedOutput
+
+assertSimOnWords :: [Int] -> Int -> String -> [(Int, Int)] -> String -> Assertion
+assertSimOnWords words maxCycles input checks expectedOutput =
+  case simulate maxCycles words input of
+    SimError msg -> assertFailure ("simulator error: " ++ msg)
+    SimMaxCycles {} -> assertFailure "simulator exceeded max cycles without halting"
+    SimOK { srMem = mem, srOutput = out } -> do
+      forM_ checks $ \(addr, expected) ->
+        IM.findWithDefault 0 addr mem @?= expected
+      out @?= expectedOutput
+
+-- | Assemble a demo .s file (with %include "lib.s") and check UART I/O.
+assertDemoIO :: FilePath -> Int -> String -> String -> Assertion
+assertDemoIO path maxCycles input expectedOutput = do
+  r <- assembleFile oisc32Target path ["demos"] M.empty
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar -> assertSimOnWords (arWords ar) maxCycles input [] expectedOutput
 
 -- | Like assertSimMem but calls the external binary in ULQSIM env var.
 --   Skips silently if ULQSIM is not set.
@@ -463,6 +475,10 @@ simTests =
       assertSimIO readByte 10 "" [(10, 0)] ""
   , testCase "uart in/out: echo one byte" $
       assertSimIO echoOne 10 "Z" [] "Z"
+  , testCase "demo 07_rpn: multiply and print" $
+      assertDemoIO "demos/07_rpn.s" 500000 "2 3 * p\n" "6\n"
+  , testCase "demo 07_rpn: add and print" $
+      assertDemoIO "demos/07_rpn.s" 500000 "3 4 + p\n" "7\n"
   ]
 
 -- ---------------------------------------------------------------------------

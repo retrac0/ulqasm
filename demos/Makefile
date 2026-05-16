@@ -28,6 +28,9 @@ all: $(BINS)
 $(BUILD)/%.bin: %.s lib.s | $(BUILD)
 	$(ULQAS) $< -o $@
 
+$(BUILD)/07_rpn.bin: 07_rpn.s lib.s lib_subs.s | $(BUILD)
+	$(ULQAS) 07_rpn.s -o $@
+
 $(BUILD):
 	mkdir -p $(BUILD)
 
@@ -53,3 +56,4 @@ clean:
 help:
 	@echo "Targets: all (default), run, <demo-name>, tools, clean"
 	@echo "Demos:   $(NAMES)"
+	@echo "Debug:   SIM='$(SIM) --trace --trace-limit 200' make 07_rpn"

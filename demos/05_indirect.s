@@ -10,32 +10,30 @@
 ;   target_in  -- the cell we read from and write to
 ;
 ; Sequence:
-;   1) Load:  r1 = mem[mem[ptr]]            -- patch A field
-;   2) Store: mem[mem[ptr]] = r2            -- patch D field
+;   1) Load:  loaded = mem[mem[ptr]]
+;   2) Store: mem[mem[ptr]] = stored
 ;
 ; After halt:
-;   r1 (addr 3)       = 0x00C0FFEE   (original target_in value)
-;   mem[target_in]    = 0x0000CAFE   (overwritten via indirect store)
+;   loaded            = 0x00C0FFEE
+;   mem[target_in]    = 0x0000CAFE
 
 %include "lib.s"
 
 main:
-    r2, const_sentinel, zero        ; r2 = 0xCAFE
+    stored, const_sentinel, zero
 
-    ; --- LOAD via pointer (2 ULQ instructions) ---
-    ; Patch deref_load.A with mem[ptr] (= target_in address)
     deref_load+1, ptr, zero
 deref_load:
-    r1, 0, zero                     ; A field patched at runtime; r1 = mem[target_in]
+    loaded, 0, zero
 
-    ; --- STORE via pointer (2 ULQ instructions) ---
-    ; Patch deref_store.D with mem[ptr]
     deref_store, ptr, zero
 deref_store:
-    0, r2, zero                     ; D patched at runtime; mem[target_in] = r2
+    0, stored, zero
 
     halt
 
-ptr:            .word target_in     ; pointer -> target_in (resolved at assembly time)
-target_in:      .word 0xC0FFEE      ; the cell we deref through ptr
+loaded:         .word 0
+stored:         .word 0
+ptr:            .word target_in
+target_in:      .word 0xC0FFEE
 const_sentinel: .word 0xCAFE

@@ -10,11 +10,13 @@
 ; 4-field "D, A, B, N" instructions are branches when mem[A] <= mem[B].
 ;
 ; Memory model used by the demos:
-;     0x00..0x1F   runtime data (registers, scratch, sp)
-;     0x40..0x3FF  code (each demo `.org 0x40`)
+;     0x00..0x2F   runtime data (scratch, sp, lib helpers)
+;     0x30..0x3F   per-program data (each demo defines its own cells)
+;     0x40..0x3FF  code (each demo `.org 0x40`, or higher if using 0x30 data)
 ;     0x400..0x7FF stack (sp starts at 0x7FF, grows downward)
 
 %define UART 0xFFFFFFFA
+%define UART_IN 0xFFFFFFFC
 %define HALT 0xFFFFFFFF
 
 ; --- Runtime data: boot trampoline at addr 0, then registers ---
@@ -28,17 +30,26 @@
 zero:   .word 0, 0, 0, main    ; addrs 0..3: zero cell + boot [0,0,0,main]
 neg1:   .word 0xFFFFFFFF       ; immutable: always -1
 one:    .word 1                ; immutable: always 1
-r1:     .word 0
-r2:     .word 0
-r3:     .word 0
-r4:     .word 0
-r5:     .word 0
-r6:     .word 0
 tmp1:   .word 0                ; scratch used by macros
 tmp2:   .word 0                ; scratch used by macros
 ra:     .word 0                ; return address (leaf-call writes this)
-ra_pos: .word 0                ; scratch for callee
 sp:     .word 0x7FF            ; initial stack pointer
+lib_ascii_0:    .word 48
+lib_ascii_space:.word 32
+lib_ascii_lf:   .word 10
+lib_const_10:   .word 10
+lib_digit_cnt:  .word 0
+lib_digit0:     .fill 12, 0
+lib_digit_base: .word lib_digit0
+lma:    .word 0                ; lmul: multiplicand / product
+lmb:    .word 0                ; lmul: multiplier
+lmi:    .word 0                ; lmul: running multiplicand copy
+lmp:    .word 0                ; lmul: accumulator
+pmv:    .word 0                ; pint: value to print
+pdig:   .word 0                ; pint: digit / remainder scratch
+pidx:   .word 0                ; pint: loop index
+pchr:   .word 0                ; pint: UART character
+padr:   .word 0                ; pint: indirect address scratch
 
 .org 0x40
 
@@ -131,4 +142,52 @@ sp:     .word 0x7FF            ; initial stack pointer
 ; halt -- terminate execution   (1 instruction)
 %macro halt
     HALT, zero, zero, 0
+%endm
+
+; uart_put r -- write low byte of mem[r] to UART out
+%macro uart_put r
+    UART, r, zero
+%endm
+
+; uart_get r -- read next input byte into mem[r] (0 at EOF)
+%macro uart_get r
+    r, UART_IN, zero
+%endm
+
+; Stack macros (stk is the stack-pointer cell; grows down).
+; Effective addresses are mem[mem[stk]]; patch trampolines (see demos/06_stack.s).
+%macro push stk, val
+    $+4, stk, zero
+    0, val, zero
+    dec stk
+%endm
+
+%macro pop stk, dest
+    inc stk
+    $+5, stk, zero
+    dest, 0, zero
+%endm
+
+%macro peek stk, dest
+    inc stk
+    $+5, stk, zero
+    dest, 0, zero
+    dec stk
+%endm
+
+; Leaf-call helpers (see demos/04_leafcall.s). One return label each.
+%macro mul ret, dst, a, b
+    mov lma, a
+    mov lmb, b
+    ra, zero, $+4, lmul
+    .word 0 - (ret)
+ret:
+    mov dst, lma
+%endm
+
+%macro print ret, val
+    mov pmv, val
+    ra, zero, $+4, pint
+    .word 0 - (ret)
+ret:
 %endm

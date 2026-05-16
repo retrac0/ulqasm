@@ -9,58 +9,56 @@
 ;   pop(rD):   sp = sp + 1;  patch load.A with current sp;  rD = mem[sp]
 ;
 ; Pushes 0x11, 0x22, 0x33; pops back three times. LIFO order means we recover
-; 0x33, 0x22, 0x11 in r3, r4, r5.
+; 0x33, 0x22, 0x11 in top, mid, bot.
 ;
 ; After halt:
-;   r3 (addr 5) = 0x33
-;   r4 (addr 6) = 0x22
-;   r5 (addr 7) = 0x11
-;   sp (addr 14) = 0x7FF        (back to initial)
+;   top = 0x33
+;   mid = 0x22
+;   bot = 0x11
+;   sp  = 0x7FF
 
 %include "lib.s"
 
 main:
-    ; ===== push 0x11 =====
-    r1, c11, zero                   ; r1 = 0x11
-    push1, sp, zero                 ; patch push1.D with sp
+    val, c11, zero
+    push1, sp, zero
 push1:
-    0, r1, zero                     ; mem[sp] = r1
-    dec sp                          ; sp--
+    0, val, zero
+    dec sp
 
-    ; ===== push 0x22 =====
-    r1, c22, zero
+    val, c22, zero
     push2, sp, zero
 push2:
-    0, r1, zero
+    0, val, zero
     dec sp
 
-    ; ===== push 0x33 =====
-    r1, c33, zero
+    val, c33, zero
     push3, sp, zero
 push3:
-    0, r1, zero
+    0, val, zero
     dec sp
 
-    ; ===== pop into r3 (expect 0x33) =====
     inc sp
     pop1+1, sp, zero
 pop1:
-    r3, 0, zero
+    top, 0, zero
 
-    ; ===== pop into r4 (expect 0x22) =====
     inc sp
     pop2+1, sp, zero
 pop2:
-    r4, 0, zero
+    mid, 0, zero
 
-    ; ===== pop into r5 (expect 0x11) =====
     inc sp
     pop3+1, sp, zero
 pop3:
-    r5, 0, zero
+    bot, 0, zero
 
     halt
 
+val: .word 0
+top: .word 0
+mid: .word 0
+bot: .word 0
 c11: .word 0x11
 c22: .word 0x22
 c33: .word 0x33
