@@ -95,7 +95,7 @@ assertSimOnWords words maxCycles input checks expectedOutput =
         IM.findWithDefault 0 addr mem @?= expected
       out @?= expectedOutput
 
--- | Assemble a demo .s file (with %include "lib.s") and check UART I/O.
+-- | Assemble a demo .s file (with %include "lib/core.s") and check UART I/O.
 assertDemoIO :: FilePath -> Int -> String -> String -> Assertion
 assertDemoIO path maxCycles input expectedOutput = do
   r <- assembleFile oisc32Target path ["demos"] M.empty

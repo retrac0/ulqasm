@@ -17,7 +17,7 @@
 ;   bot = 0x11
 ;   sp  = 0x7FF
 
-%include "lib.s"
+%include "../lib/core.s"
 
 main:
     val, c11, zero

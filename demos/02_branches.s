@@ -9,7 +9,7 @@
 ;   status = 1   on success
 ;   status = 99  on failure
 
-%include "lib.s"
+%include "../lib/core.s"
 
 main:
     a, const_10, zero

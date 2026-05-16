@@ -12,29 +12,28 @@
 
 ULQAS ?= $(shell cd .. && cabal -v0 list-bin ulqas)
 SIM   ?= ../sim/sim
-
 MAXCYCLES ?= 50000
 
 BUILD   := build
 SOURCES := $(sort $(wildcard 0*.s))
 BINS    := $(SOURCES:%.s=$(BUILD)/%.bin)
 NAMES   := $(basename $(SOURCES))
+LIB_CORE := ../lib/core.s
+LIB_ALL  := $(wildcard ../lib/*.s)
 
 .PHONY: all run tools clean help $(NAMES)
 
 all: $(BINS)
 
-# Every demo depends on lib.s -- re-assemble if either changes.
-$(BUILD)/%.bin: %.s lib.s | $(BUILD)
+$(BUILD)/%.bin: %.s $(LIB_CORE) | $(BUILD)
 	$(ULQAS) $< -o $@
 
-$(BUILD)/07_rpn.bin: 07_rpn.s lib.s lib_subs.s | $(BUILD)
+$(BUILD)/07_rpn.bin: 07_rpn.s $(LIB_ALL) | $(BUILD)
 	$(ULQAS) 07_rpn.s -o $@
 
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# `make 03_arith` etc. -- assemble (if needed) and run a single demo.
 $(NAMES): %: $(BUILD)/%.bin
 	@echo "=== $@ ==="
 	@$(SIM) $< --maxcycles $(MAXCYCLES) --dump

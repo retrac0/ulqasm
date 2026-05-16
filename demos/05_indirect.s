@@ -17,7 +17,7 @@
 ;   loaded            = 0x00C0FFEE
 ;   mem[target_in]    = 0x0000CAFE
 
-%include "lib.s"
+%include "../lib/core.s"
 
 main:
     stored, const_sentinel, zero

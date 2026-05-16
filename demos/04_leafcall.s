@@ -11,7 +11,7 @@
 ;
 ; This demo calls abs_func with x = -10 and verifies x = 10 after return.
 
-%include "lib.s"
+%include "../lib/core.s"
 
 main:
     x, neg_10, zero

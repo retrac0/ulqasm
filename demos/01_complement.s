@@ -14,7 +14,7 @@
 ;   copy    = 42
 ;   trap    = 0           (poison would set trap = 99 if executed)
 
-%include "lib.s"
+%include "../lib/core.s"
 
 main:
     value, init_42, zero

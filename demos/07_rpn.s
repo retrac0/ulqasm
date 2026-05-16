@@ -6,7 +6,7 @@
 ;
 ; Example (type then newline):  3 4 + p  -> prints 7
 
-%include "lib.s"
+%include "../lib/core.s"
 
 .org 0x38
 wlen:           .word 0
@@ -157,4 +157,4 @@ clrtok:
 haltnow:
     halt
 
-%include "lib_subs.s"
+%include "../lib/subs.s"

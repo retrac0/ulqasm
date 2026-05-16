@@ -7,7 +7,7 @@
 ; Computes 6 * 7 = 42, then converts the result to two ASCII digits and
 ; prints "42\n" to the UART (memory address 0xFFFFFFFA).
 
-%include "lib.s"
+%include "../lib/core.s"
 
 main:
     a, const_6, zero

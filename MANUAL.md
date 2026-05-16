@@ -307,6 +307,9 @@ Inserts the named file's content at this point. The path is resolved relative to
 directory containing the file that contains the `%include` directive. If the file is not
 found there, each directory supplied via `-I` is tried in order.
 
+Demos use `%include "../lib/core.s"`; leaf routines are pulled in via
+`%include "../lib/subs.s"` after `halt` when needed.
+
 Circular includes (a file including itself, directly or indirectly) are detected and
 reported as an error.
 
