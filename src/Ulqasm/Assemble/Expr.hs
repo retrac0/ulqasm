@@ -193,10 +193,12 @@ parseAtom wm t m fp ln i =
                   else
                     if isDigit c
                       then readNumber t fp ln j
-                      else
-                        if isLabelStart c
-                          then readLabel t m fp ln j
-                          else Left $ AsmError fp ln $ "in '" <> t <> "': unexpected '" <> T.singleton c <> "'"
+                      else if c == '\''
+                        then readCharLit t fp ln j
+                        else
+                          if isLabelStart c
+                            then readLabel t m fp ln j
+                            else Left $ AsmError fp ln $ "in '" <> t <> "': unexpected '" <> T.singleton c <> "'"
 
 isLabelStart :: Char -> Bool
 isLabelStart c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
@@ -218,6 +220,41 @@ readNumber t fp ln i =
    in case readIntTok tok fp ln t of
         Left e -> Left e
         Right v -> Right (v, i + T.length tok)
+
+readCharLit :: Text -> FilePath -> Int -> Int -> Either AsmError (Int, Int)
+readCharLit t fp ln i =
+  let n = T.length t
+      i1 = i + 1
+      err msg = Left $ AsmError fp ln $ "in '" <> t <> "': " <> msg
+  in if i1 >= n
+       then err "unterminated character literal"
+       else
+         let c1 = T.index t i1
+         in if c1 == '\\'
+              then
+                let i2 = i1 + 1
+                in if i2 >= n
+                     then err "unterminated escape in character literal"
+                     else
+                       let esc = T.index t i2
+                           closeAt = i2 + 1
+                       in case esc of
+                            'n'  -> closeChar t fp ln 10 closeAt
+                            't'  -> closeChar t fp ln  9 closeAt
+                            'r'  -> closeChar t fp ln 13 closeAt
+                            '0'  -> closeChar t fp ln  0 closeAt
+                            '\\' -> closeChar t fp ln 92 closeAt
+                            '\'' -> closeChar t fp ln 39 closeAt
+                            '"'  -> closeChar t fp ln 34 closeAt
+                            _    -> err $ "unknown escape '\\" <> T.singleton esc <> "' in character literal"
+              else closeChar t fp ln (fromEnum c1) (i1 + 1)
+
+closeChar :: Text -> FilePath -> Int -> Int -> Int -> Either AsmError (Int, Int)
+closeChar t fp ln code i =
+  if i >= T.length t || T.index t i /= '\''
+    then Left $ AsmError fp ln $
+           "in '" <> t <> "': expected closing ' in character literal"
+    else Right (code, i + 1)
 
 readIntTok :: Text -> FilePath -> Int -> Text -> Either AsmError Int
 readIntTok tok fp ln full
