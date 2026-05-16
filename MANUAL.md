@@ -17,9 +17,10 @@ preprocessor, the command-line tools, the relocatable object format, and the sim
    - 2.5 [Expressions](#25-expressions)
 3. [Preprocessor](#3-preprocessor)
    - 3.1 [`%include`](#31-include)
-   - 3.2 [`%define`](#32-define)
+   - 3.2 [`%define`, `%set`, `%undef`](#32-define-set-undef)
    - 3.3 [`%macro` / `%endm`](#33-macro--endm)
-   - 3.4 [Conditional Assembly](#34-conditional-assembly)
+   - 3.4 [`%gensym`](#34-gensym)
+   - 3.5 [Conditional Assembly](#35-conditional-assembly)
 4. [Toolchain](#4-toolchain)
    - 4.1 [`ulqas` — Assembler](#41-ulqas--assembler)
    - 4.2 [`ulqld` — Linker](#42-ulqld--linker)
@@ -42,16 +43,16 @@ Every instruction is exactly four consecutive words:
 Execution semantics:
 
 ```
-mem[d] ← mem[a] − mem[b]
-if mem[a] > mem[b]:
+mem[d] ← (mem[a] − mem[b]) mod 2³²
+if mem[a] ≤ mem[b]:                 (unsigned comparison)
     pc ← n          (branch taken)
 else:
     pc ← pc + 4     (fall through to next instruction)
 ```
 
-The branch is taken when the result underflows (i.e. when `mem[a] > mem[b]`), which is
-equivalent to checking the borrow bit of an unsigned subtraction. This single operation
-is enough to implement all arithmetic, logic, and control flow.
+The branch is taken when the subtraction result is zero or borrows (i.e. when
+`mem[a] ≤ mem[b]` as unsigned values). Equality counts as a taken branch. This single
+operation is enough to implement all arithmetic, logic, and control flow.
 
 **Memory model:**
 - Addresses are 32-bit unsigned word indices (0–0xFFFFFFFF).
@@ -313,21 +314,26 @@ Demos use `%include "../lib/core.s"`; leaf routines are pulled in via
 Circular includes (a file including itself, directly or indirectly) are detected and
 reported as an error.
 
-### 3.2 `%define`
+### 3.2 `%define`, `%set`, `%undef`
 
 ```
-%define NAME VALUE
+%define NAME VALUE      ; introduce or replace NAME
+%set    NAME VALUE      ; alias of %define; signals intent to overwrite
+%undef  NAME            ; remove NAME from the define table
 ```
 
-Defines `NAME` as a text substitution. After the `substitute` phase, every occurrence of
-`NAME` as a complete word (not a substring of a longer identifier) is replaced with `VALUE`.
+`%define` (and its alias `%set`) bind `NAME` to a text substitution. After the
+`substitute` phase, every occurrence of `NAME` as a complete word (not a substring of a
+longer identifier) is replaced with `VALUE`.
 
 - If `VALUE` is omitted, `NAME` is defined with value `1` (matching the CLI `-D NAME` behaviour).
-- `%define` lines are removed from the source before assembly.
+- `%define`, `%set`, and `%undef` lines are removed from the source before assembly.
 - CLI flag `-D NAME=VALUE` defines a symbol from the command line; `-D NAME` (no value)
   defines with value `1`. CLI definitions take priority over in-file definitions.
-- `%define` substitution happens *after* conditional assembly, so defines can be used to
-  control conditionals.
+- The three directives are processed in source order while building the define table;
+  the final table is what `substitute` applies for global replacement.
+- `%undef` is useful when paired with `%ifdef` / `%ifndef`: after `%undef NAME`, any
+  later `%ifndef NAME` block is included.
 
 ### 3.3 `%macro` / `%endm`
 
@@ -365,7 +371,39 @@ the first non-empty line of the expanded body.
 - Redefining a macro is an error.
 - Direct and mutual recursion (A→A, or A→B→A) are both detected and reported as an error.
 
-### 3.4 Conditional Assembly
+### 3.4 `%gensym`
+
+```
+%gensym NAME[, NAME ...]
+```
+
+Valid only inside a `%macro` body. Each named identifier is rewritten throughout the
+remainder of the macro body to a unique label name of the form `__g_NAME_N`, where N is
+a monotonically increasing counter shared across the whole compilation unit. The
+`%gensym` line itself is dropped from the output.
+
+This lets a macro that needs a local label (e.g. a return-address calculation, a
+jump-over scratch site) generate one without the caller passing a unique name.
+
+**Example — generic leaf call:**
+
+```asm
+%macro call target
+    %gensym ret
+    ra, zero, $+4, target
+    .word 0 - (ret)
+ret:
+%endm
+
+call abs_func      ; expands once
+call abs_func      ; second call gets a different __g_ret_*
+```
+
+Each invocation produces a fresh `__g_ret_<N>` so the two expansions do not collide.
+See [lib/stc.s](lib/stc.s) for the full subroutine-threaded-code layer built on this
+primitive, and [§7.1](#71-subroutine-threaded-code) for usage.
+
+### 3.5 Conditional Assembly
 
 ```asm
 %ifdef NAME          ; assembled if NAME is defined (by %define or -D)
@@ -583,75 +621,103 @@ If `ULQSIM` is unset, external-simulator tests are skipped.
 
 ---
 
-## 7. Example Programs
+## 7. Example Programs and Library
 
-Both examples in `examples/` use the following register and instruction conventions (assumed
-to be defined in a platform header, not shown here):
+The runtime library lives in [lib/](lib/):
 
-- `r0` = 0 (constant zero)
-- `r7` = −1 (constant minus-one; used to copy a register by `sub rD, rSrc, r7`, since
-  `rSrc − (−1) = rSrc + 1`... actually `and rD, rSrc, r7` uses a bitmask of all-ones)
-- `r1`–`r6` — general-purpose
-- Named operations: `and`, `addc`, `addi`, `sub`, `subi`, `bt`, `bf`, `halt` — all resolved
-  to addresses of memory-mapped operation routines.
+- [`lib/core.s`](lib/core.s) — runtime data cells (`zero`, `neg1`, `one`, `tmp1`, `sp`, `ra`,
+  …), the boot trampoline at address 0, and macros for arithmetic, comparison, jump, call,
+  stack, and I/O.
+- [`lib/subs.s`](lib/subs.s) — pulls in `putc`, `itoa`, `puts`, `mul` leaf routines.
 
-Programs start at `.org 0o1000` (word address 512 decimal).
+Annotated demonstration programs live in [demos/](demos/), each one starting with
+`%include "../lib/core.s"`:
 
-### `examples/sum.s`
+| File | Topic |
+|------|-------|
+| [01_complement.s](demos/01_complement.s) | Negate and move-via-double-negate |
+| [02_branches.s](demos/02_branches.s) | `ble`/`bge`/`bgt`/`blt`/`beq`/`bne` macros |
+| [03_arith.s](demos/03_arith.s) | Add, multiply by repeated addition, decimal output |
+| [04_leafcall.s](demos/04_leafcall.s) | The negative-return-address call/return trick |
+| [05_indirect.s](demos/05_indirect.s) | Pointer load and store via self-modifying code |
+| [06_stack.s](demos/06_stack.s) | Stack push/pop using `sp` plus indirection |
+| [07_rpn.s](demos/07_rpn.s) | A whitespace-tokenised RPN calculator on UART |
+| [08_stc.s](demos/08_stc.s) | Subroutine-threaded code: `call`/`wenter`/`wexit` plus a data stack |
 
-Computes the sum 1 + 2 + … + N for N = 20 (expected result: 210 = `0o322`).
+For the patterns these demos illustrate — and how to compose them into larger programs
+without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
+
+### 7.1 Subroutine-Threaded Code
+
+[lib/stc.s](lib/stc.s) layers a strict subroutine-threaded-code (STC) discipline on top
+of [lib/core.s](lib/core.s). The design rule is uniform: **each entry in a word's body
+is exactly one ulq instruction that performs a leaf call** to another word. Parent words
+save their own return address to a software return stack on entry, restore it on exit,
+and the data stack carries argument and result values.
+
+**Memory layout:**
+- Data stack: reuses `sp` from core.s (top `0x7FF`, grows down).
+- Return stack: new cell `rsp` at address `0x25`, top `0xBFF` by default (override with
+  `%define RSTACK_TOP <addr>` before `%include "../lib/stc.s"`).
+
+**Macros provided:**
+
+| Macro | Effect | Approx. cost |
+|---|---|---|
+| `call target` | One-instruction leaf call. Sets `ra` to the address after the embedded data word; branches to `target`. | 4 words instr + 1 word data |
+| `wenter` | Word prologue: push current `ra` to the return stack. | 3 instructions |
+| `wexit` | Word epilogue: pop saved `ra`, self-modify-and-jump through it. | 5 instructions |
+| `dpush val` | Push `mem[val]` to the data stack. | 3 instructions |
+| `dpop dest` | Pop the data stack into `mem[dest]`. | 3 instructions |
+| `dpeek dest` | Copy the top of the data stack to `mem[dest]` without popping. | 4 instructions |
+| `dpushlit literal` | Push an immediate (constant or label address). The literal lives in the instruction stream; a jump skips over it. | 4 instructions + 1 word |
+
+**Call/return contract:**
+
+A `call` writes the address one past its embedded data word into `ra` and branches to
+the target. A word that intends to make further calls must execute `wenter` *immediately*
+to spill `ra` to the return stack before subsequent calls clobber it; it must execute
+`wexit` as its last action to restore `ra` and jump back to the caller. Truly leaf words
+(no internal calls) may skip `wenter`/`wexit` and end with the bare 2-instruction return
+idiom from [demos/04_leafcall.s](demos/04_leafcall.s).
+
+**Example:**
 
 ```asm
-%define N 20
+%include "../lib/core.s"
+%include "../lib/stc.s"
 
-        .org 0o1000
+.org 0x38
+a:   .word 0
+b:   .word 0
+sum: .word 0
 
-        and  r1, r0, r0 ; r1 = 0 (accumulator)
-        and  r2, r0, r0
-        addi r2, N      ; r2 = N (loop counter)
-        and  r5, r0, r0
-        addi r5, 1      ; r5 = 1
+.org 0x80
+main:
+    dpushlit 5
+    dpushlit 7
+    call add_word
+    call print_word
+    halt
 
-loop:   addc r1, r1, r2 ; sum += counter
-        subi r2, 1      ; counter--
-        sub  r3, r2, r5 ; borrow fires (T=1) when r2 < r5, i.e. r2 == 0
-        bt   done       ; T=1 → loop done
-        bf   loop       ; T=0 → continue
+add_word:                ; ( a b -- a+b )
+    wenter
+    dpop a
+    dpop b
+    add sum, a, b
+    dpush sum
+    wexit
 
-done:   halt
+print_word:              ; ( n -- )
+    wenter
+    dpop a
+    print a
+    wexit
+
+%include "../lib/subs.s"
 ```
 
-The borrow-based termination idiom: `sub r3, r2, r5` computes `r2 − r5`; the branch fires
-when `r2 < r5` (i.e. when `r2` has reached 0 after the decrement).
-
-### `examples/fib.s`
-
-Computes Fibonacci numbers using a sliding-window algorithm. At halt: `r1` = F(10) = 55,
-`r2` = F(11) = 89.
-
-```asm
-%define COUNT 10
-
-        .org 0o1000
-
-        and  r1, r0, r0 ; r1 = F(0) = 0
-        and  r2, r0, r0
-        addi r2, 1      ; r2 = F(1) = 1
-        and  r3, r0, r0
-        addi r3, COUNT  ; r3 = loop counter
-        and  r5, r0, r0
-        addi r5, 1      ; r5 = 1
-
-loop:   addc r4, r1, r2 ; r4 = F(n-1) + F(n)   (next Fibonacci)
-        and  r1, r2, r7 ; r1 = r2               (slide window)
-        and  r2, r4, r7 ; r2 = r4               (slide window)
-        subi r3, 1      ; r3--
-        sub  r4, r3, r5 ; borrow fires when r3 < r5 (r3 == 0)
-        bt   done
-        bf   loop
-
-done:   halt
-```
+See [demos/08_stc.s](demos/08_stc.s) for the runnable version.
 
 ---
 

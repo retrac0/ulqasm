@@ -70,7 +70,7 @@ dighi:
     sub dig, ch, lib_ascii_0
     ddig, dig, zero
     acc, acc, zero
-    mul acmuld, acc, acc, lib_const_10
+    mul acc, acc, lib_const_10
     add acc, acc, ddig
     jmp readl
 
@@ -129,7 +129,7 @@ dosub:
 domul:
     pop sp, op
     pop sp, acc
-    mul domuld, acc, acc, op
+    mul acc, acc, op
     push sp, acc
     jmp clrtok
 
@@ -144,7 +144,7 @@ dodrop:
 
 doprint:
     peek sp, acc
-    print prtdone, acc
+    print acc
     jmp clrtok
 
 clrtok:

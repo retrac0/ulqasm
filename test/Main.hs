@@ -347,6 +347,45 @@ preprocessTests =
       assertWords "%define A 1\n%ifndef B\n%ifdef A\n.word 7\n%endif\n%endif" [7]
   , testCase "%ifndef unterminated error" $
       assertErr "%ifndef FOO\n.word 1" "unterminated %ifdef/%ifndef/%ifeq/%ifneq: missing %endif"
+  , testCase "%set acts like %define" $
+      assertWords "%set V 42\n.word V" [42]
+  , testCase "%set overwrites prior value" $
+      assertWords "%define V 1\n%set V 99\n.word V" [99]
+  , testCase "%undef removes a define" $
+      assertWords "%define V 5\n%undef V\n%ifndef V\n.word 7\n%endif" [7]
+  , testCase "%undef malformed" $
+      assertErr "%undef" "malformed %undef directive"
+  , testCase "%gensym produces unique labels per macro call" $
+      assertWords
+        ( T.unlines
+            [ "%macro mklabel"
+            , "  %gensym L"
+            , "L: .word 1"
+            , "%endm"
+            , "mklabel"
+            , "mklabel"
+            ])
+        [1, 1]
+  , testCase "%gensym body references substitute correctly" $
+      assertWords
+        ( T.unlines
+            [ "%macro twolabel"
+            , "  %gensym A, B"
+            , "A: .word B"
+            , "B: .word A"
+            , "%endm"
+            , "twolabel"
+            ])
+        [1, 0]  -- A holds addr of B (=1); B holds addr of A (=0)
+  , testCase "%gensym empty error" $
+      assertErr
+        ( T.unlines
+            [ "%macro bad"
+            , "  %gensym"
+            , "%endm"
+            , "bad"
+            ])
+        "%gensym requires at least one name"
   ]
 
 -- ---------------------------------------------------------------------------
@@ -479,6 +518,12 @@ simTests =
       assertDemoIO "demos/07_rpn.s" 500000 "2 3 * p\n" "6\n"
   , testCase "demo 07_rpn: add and print" $
       assertDemoIO "demos/07_rpn.s" 500000 "3 4 + p\n" "7\n"
+  , testCase "demo 07_rpn: two-digit result prints MSB-first" $
+      assertDemoIO "demos/07_rpn.s" 500000 "5 7 + p\n" "12\n"
+  , testCase "demo 07_rpn: three-digit result" $
+      assertDemoIO "demos/07_rpn.s" 1000000 "11 12 * p\n" "132\n"
+  , testCase "demo 08_stc: subroutine-threaded add and print" $
+      assertDemoIO "demos/08_stc.s" 100000 "" "12\n"
   ]
 
 -- ---------------------------------------------------------------------------

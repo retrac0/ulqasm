@@ -245,19 +245,29 @@ collectMacroDefs = go [] M.empty
                       else walk (bodyAcc ++ [brl]) (outAcc ++ [brl]) brls'
        in walk [] [defRl] rls
 
-expandMacros :: [RawLine] -> M.Map Text MacroDef -> Set Text -> Either AsmError [RawLine]
-expandMacros rlines macroTable expanding = go rlines
+-- | Expand macro calls and resolve %gensym directives in macro bodies.
+--
+-- Threads a monotonic counter through expansion so each %gensym allocation
+-- gets a globally unique label name across the whole compilation unit.
+expandMacros :: Int -> [RawLine] -> M.Map Text MacroDef -> Set Text -> Either AsmError ([RawLine], Int)
+expandMacros !c0 rlines macroTable expanding = go c0 rlines
   where
-    go [] = Right []
-    go (rl : rls) =
+    go !cnt [] = Right ([], cnt)
+    go !cnt (rl : rls) =
       let line = T.strip (stripComment (rlText rl))
        in if T.null line
-            then (rl :) <$> go rls
+            then do
+              (rest, cnt') <- go cnt rls
+              Right (rl : rest, cnt')
             else case tokenizeLine (rlPath rl) (rlLineNo rl) line 0 of
-                  Nothing -> (rl :) <$> go rls
+                  Nothing -> do
+                    (rest, cnt') <- go cnt rls
+                    Right (rl : rest, cnt')
                   Just stmt ->
                     case M.lookup (stMnem stmt) macroTable of
-                      Nothing -> (rl :) <$> go rls
+                      Nothing -> do
+                        (rest, cnt') <- go cnt rls
+                        Right (rl : rest, cnt')
                       Just mdef ->
                         if stMnem stmt `Set.member` expanding
                           then Left $ AsmError (rlPath rl) (rlLineNo rl) $ "recursive macro expansion of '" <> stMnem stmt <> "'"
@@ -276,35 +286,86 @@ expandMacros rlines macroTable expanding = go rlines
                                           if null (stLabels stmt)
                                             then ""
                                             else T.unwords (map (`T.snoc` ':') (stLabels stmt)) <> " "
-                                        subst = zip (mdParams mdef) args
+                                        paramSubst = zip (mdParams mdef) args
                                         comment = RawLine (rlPath rl) (rlLineNo rl) ("; %expand " <> line)
-                                        expandedBody = expandMacroBody mdef labelPrefix subst
                                      in do
-                                          mid <- expandMacros expandedBody macroTable (Set.insert (stMnem stmt) expanding)
-                                          rest <- go rls
-                                          Right (comment : mid ++ rest)
+                                          (expandedBody, cnt1) <- expandMacroBody mdef labelPrefix paramSubst cnt
+                                          (mid, cnt2) <- expandMacros cnt1 expandedBody macroTable (Set.insert (stMnem stmt) expanding)
+                                          (rest, cnt3) <- go cnt2 rls
+                                          Right (comment : mid ++ rest, cnt3)
 
 splitArgs :: Text -> [Text]
 splitArgs ops
   | T.null (T.strip ops) = []
   | otherwise = map T.strip (T.splitOn "," ops)
 
-expandMacroBody :: MacroDef -> Text -> [(Text, Text)] -> [RawLine]
-expandMacroBody mdef labelPrefix subst = go True (mdBody mdef)
+-- | Expand a macro body: first pass collects %gensym declarations and
+-- allocates unique names; second pass substitutes parameters and gensyms,
+-- dropping the %gensym directive lines from the output.
+expandMacroBody :: MacroDef -> Text -> [(Text, Text)] -> Int -> Either AsmError ([RawLine], Int)
+expandMacroBody mdef labelPrefix paramSubst c0 = do
+  (gensymSubst, cnt1) <- collectGensyms c0 (mdBody mdef)
+  let subst = paramSubst ++ gensymSubst
+  Right (emit subst (mdBody mdef), cnt1)
   where
-    go _ [] = []
-    go firstNonEmpty (brl : brls) =
+    collectGensyms !c [] = Right ([], c)
+    collectGensyms !c (brl : brls) =
       let bline = T.strip (stripComment (rlText brl))
-       in if T.null bline
-            then brl : go firstNonEmpty brls
+       in case parseGensymNames (rlPath brl) (rlLineNo brl) bline of
+            Right Nothing -> collectGensyms c brls
+            Right (Just names) ->
+              let (subs, c') =
+                    foldl
+                      (\(ss, ci) name ->
+                         (ss ++ [(name, "__g_" <> name <> "_" <> T.pack (show ci))], ci + 1))
+                      ([], c)
+                      names
+               in do
+                 (rest, c'') <- collectGensyms c' brls
+                 Right (subs ++ rest, c'')
+            Left err -> Left err
+
+    emit subst body = goEmit True body
+      where
+        goEmit _ [] = []
+        goEmit firstNonEmpty (brl : brls) =
+          let bline = T.strip (stripComment (rlText brl))
+           in if T.null bline
+                then brl : goEmit firstNonEmpty brls
+                else case parseGensymNames (rlPath brl) (rlLineNo brl) bline of
+                  Right (Just _) -> goEmit firstNonEmpty brls
+                  _ ->
+                    let expanded = applySubst subst bline
+                        expanded' =
+                          if firstNonEmpty && labelPrefix /= ""
+                            then labelPrefix <> " " <> expanded
+                            else expanded
+                        nl = RawLine (mdPath mdef) (rlLineNo brl) expanded'
+                     in nl : goEmit False brls
+
+-- | Parse a `%gensym NAME[, NAME...]` line.
+-- Returns Right (Just names) for a valid gensym, Right Nothing for any other
+-- line, or Left on a malformed gensym directive.
+parseGensymNames :: FilePath -> Int -> Text -> Either AsmError (Maybe [Text])
+parseGensymNames fp ln line
+  | "%gensym" `T.isPrefixOf` line
+  , let after = T.drop (T.length "%gensym") line
+  , T.null after || isSpace (T.head after) =
+      let rest = T.strip after
+       in if T.null rest
+            then Left $ AsmError fp ln "%gensym requires at least one name"
             else
-              let expanded = applySubst subst bline
-                  expanded' =
-                    if firstNonEmpty && labelPrefix /= ""
-                      then labelPrefix <> " " <> expanded
-                      else expanded
-                  nl = RawLine (mdPath mdef) (rlLineNo brl) expanded'
-               in nl : go False brls
+              let parts = map T.strip (T.splitOn "," rest)
+                  bad = filter (not . validName) parts
+               in if null bad
+                    then Right (Just parts)
+                    else Left $ AsmError fp ln $
+                           "invalid %gensym name '" <> head bad <> "'"
+  | otherwise = Right Nothing
+  where
+    validName p = not (T.null p)
+               && isLabelStart (T.index p 0)
+               && T.all isMacroNameChar p
 
 applySubst :: [(Text, Text)] -> Text -> Text
 applySubst pairs t = foldl (\acc (param, arg) -> subst1 param arg acc) t pairs
@@ -369,24 +430,48 @@ stripLines rawLines = go False (zip [0 ..] rawLines)
                             then go False rls
                             else SourceLine (rlPath rl) (rlLineNo rl) line ix : go False rls
 
-collectDefines :: [SourceLine] -> ([SourceLine], M.Map Text Text)
-collectDefines sls =
-  let (kept, dm) = foldl' step ([], M.empty) sls
-   in (reverse kept, dm)
+collectDefines :: [SourceLine] -> Either AsmError ([SourceLine], M.Map Text Text)
+collectDefines sls = do
+  (kept, dm) <- foldM step ([], M.empty) sls
+  Right (reverse kept, dm)
   where
-    step (out, dm) sl = case parseDefine (slText sl) of
-      Just (name, val) -> (out, M.insert name val dm)
-      Nothing -> (sl : out, dm)
+    step (out, dm) sl = case parseDefineDirective (slPath sl) (slLineNo sl) (slText sl) of
+      Right (Just (DefSet name val)) -> Right (out, M.insert name val dm)
+      Right (Just (DefUndef name))   -> Right (out, M.delete name dm)
+      Right Nothing                  -> Right (sl : out, dm)
+      Left err                       -> Left err
 
-parseDefine :: Text -> Maybe (Text, Text)
-parseDefine t
-  | "%define" `T.isPrefixOf` t =
-      let rest = T.strip (T.drop (T.length "%define") t)
-          (name, afterName) = T.span isMacroNameChar rest
-          val  = T.strip (T.dropWhile isSpace afterName)
-          val' = if T.null val then "1" else val  -- bare %define NAME defaults to "1" like -D
-       in if T.null name then Nothing else Just (name, val')
-  | otherwise = Nothing
+data DefineDirective
+  = DefSet !Text !Text
+  | DefUndef !Text
+
+-- | Parse `%define`, `%set`, or `%undef`.
+-- Returns Right Nothing for any other line, Left for a malformed directive.
+parseDefineDirective :: FilePath -> Int -> Text -> Either AsmError (Maybe DefineDirective)
+parseDefineDirective fp ln t
+  | "%define" `T.isPrefixOf` t = parseSet "%define" (T.drop (T.length "%define") t)
+  | "%set"    `T.isPrefixOf` t = parseSet "%set"    (T.drop (T.length "%set") t)
+  | "%undef"  `T.isPrefixOf` t = parseUndef         (T.drop (T.length "%undef") t)
+  | otherwise = Right Nothing
+  where
+    parseSet directive after
+      | not (T.null after) && not (isSpace (T.head after)) = Right Nothing
+      | otherwise =
+          let rest = T.stripStart after
+              (name, afterName) = T.span isMacroNameChar rest
+              val  = T.strip (T.dropWhile isSpace afterName)
+              val' = if T.null val then "1" else val
+           in if T.null name
+                then Left $ AsmError fp ln $ "malformed " <> directive <> " directive"
+                else Right (Just (DefSet name val'))
+    parseUndef after
+      | not (T.null after) && not (isSpace (T.head after)) = Right Nothing
+      | otherwise =
+          let rest = T.strip after
+              (name, trail) = T.span isMacroNameChar rest
+           in if T.null name || not (T.all isSpace trail)
+                then Left $ AsmError fp ln "malformed %undef directive"
+                else Right (Just (DefUndef name))
 
 filterConditionals :: Int -> [SourceLine] -> M.Map Text Text -> Either AsmError [SourceLine]
 filterConditionals wordMask slines defineTable = go [] [] slines

@@ -488,11 +488,11 @@ preFrontend tgt src incDirs cliDefines = do
     Left e -> return (Left e)
     Right raw0 -> return $ do
       (raw1, macroTable) <- collectMacroDefs raw0
-      raw2 <- expandMacros raw1 macroTable Set.empty
+      (raw2, _gensymCount) <- expandMacros 0 raw1 macroTable Set.empty
       let flat = raw2
           slines0 = stripLines flat
-          (slines1, definesFromFile) = collectDefines slines0
-          defines = M.union cliDefines definesFromFile
+      (slines1, definesFromFile) <- collectDefines slines0
+      let defines = M.union cliDefines definesFromFile
       slines2 <- filterConditionals (tWordMask tgt) slines1 defines
       let slines3 = substitute slines2 defines
       (stmts0, labels) <- assignAddresses tgt slines3

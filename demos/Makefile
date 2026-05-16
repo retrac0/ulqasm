@@ -19,6 +19,7 @@ SOURCES := $(sort $(wildcard 0*.s))
 BINS    := $(SOURCES:%.s=$(BUILD)/%.bin)
 NAMES   := $(basename $(SOURCES))
 LIB_CORE := ../lib/core.s
+LIB_STC  := ../lib/core.s ../lib/stc.s
 LIB_ALL  := $(wildcard ../lib/*.s)
 
 .PHONY: all run tools clean help $(NAMES)
@@ -30,6 +31,15 @@ $(BUILD)/%.bin: %.s $(LIB_CORE) | $(BUILD)
 
 $(BUILD)/07_rpn.bin: 07_rpn.s $(LIB_ALL) | $(BUILD)
 	$(ULQAS) 07_rpn.s -o $@
+
+$(BUILD)/08_stc.bin: 08_stc.s $(LIB_ALL) | $(BUILD)
+	$(ULQAS) 08_stc.s -o $@
+
+$(BUILD)/09_rpn_stc.bin: 09_rpn_stc.s $(LIB_ALL) | $(BUILD)
+	$(ULQAS) 09_rpn_stc.s -o $@
+
+$(BUILD)/10_fib.bin: 10_fib.s $(LIB_ALL) | $(BUILD)
+	$(ULQAS) 10_fib.s -o $@
 
 $(BUILD):
 	mkdir -p $(BUILD)

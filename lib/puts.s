@@ -3,9 +3,9 @@
 
 puts:
     beq lib_digit_cnt, zero, ps_zero
-    pidx, zero, zero
+    pidx, lib_digit_cnt, zero
+    dec pidx
 ps_loop:
-    bge pidx, lib_digit_cnt, ps_nl
     mov pdig, pidx
     add padr, pdig, pdig
     add padr, padr, padr
@@ -21,7 +21,8 @@ psld0:
     .word 0 - (ps1)
 ps1:
     ra, tmp1, zero
-    inc pidx
+    beq pidx, zero, ps_nl
+    dec pidx
     jmp ps_loop
 ps_zero:
     pchr, lib_ascii_0, zero

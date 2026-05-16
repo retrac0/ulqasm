@@ -144,7 +144,8 @@ padr:   .word 0
     dec stk
 %endm
 
-%macro mul ret, dst, a, b
+%macro mul dst, a, b
+    %gensym ret
     mov lma, a
     mov lmb, b
     ra, zero, $+4, lmul
@@ -153,7 +154,8 @@ ret:
     mov dst, lma
 %endm
 
-%macro print ret, val
+%macro print val
+    %gensym ret1, ret
     mov pmv, val
     ra, zero, $+4, itoa
     .word 0 - (ret1)
