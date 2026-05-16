@@ -1,3 +1,4 @@
 dist-newstyle/*
 sim2
 examples/*.bin
+sim/sim
