@@ -15,8 +15,8 @@ sum:    .word 0
 
 .org 0x80
 main:
-    push_lit dstk, 5
-    push_lit dstk, 7
+    push dstk, [5]
+    push dstk, [7]
     call add_word
     call print_word
     halt

@@ -23,15 +23,6 @@ dig:            .word 0
 ddig:           .word 0
 wi:             .word 0
 sym:            .word 0
-limtok:         .word 4
-ctwo:           .word 2
-cdig9:          .word 57
-cplus:          .word 43
-cminus:         .word 45
-cstar:          .word 42
-c_d:            .word 100
-c_x:            .word 120
-c_p:            .word 112
 
 .org 0x80
 main:
@@ -43,10 +34,10 @@ readl:
     beq ch, lib_ascii_space, ws
     beq ch, lib_ascii_lf, ws
     wi, wlen, zero
-    bge wi, limtok, readl
+    bge wi, [4], readl
     beq wi, zero, stw0
     beq wi, one, stw1
-    sym, ctwo, zero
+    sym, [2], zero
     beq wi, sym, stw2
     jmp stw3
 stw0:
@@ -65,7 +56,7 @@ aftst:
     bge ch, lib_ascii_0, dighi
     jmp readl
 dighi:
-    bgt ch, cdig9, readl
+    bgt ch, ['9'], readl
     isdig, one, zero
     sub dig, ch, lib_ascii_0
     ddig, dig, zero
@@ -93,17 +84,17 @@ notdig:
     wi, wlen, zero
     bne wi, one, clrtok
     wi, wb0, zero
-    sym, cplus, zero
+    sym, ['+'], zero
     beq wi, sym, doadd
-    sym, cminus, zero
+    sym, ['-'], zero
     beq wi, sym, dosub
-    sym, cstar, zero
+    sym, ['*'], zero
     beq wi, sym, domul
-    sym, c_d, zero
+    sym, ['d'], zero
     beq wi, sym, dodup
-    sym, c_x, zero
+    sym, ['x'], zero
     beq wi, sym, dodrop
-    sym, c_p, zero
+    sym, ['p'], zero
     beq wi, sym, doprint
     jmp clrtok
 

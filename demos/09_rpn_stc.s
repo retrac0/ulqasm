@@ -29,20 +29,6 @@ dig:         .word 0
 wi:          .word 0
 sym:         .word 0
 
-c0:          .word 48     ; '0'
-c9:          .word 57     ; '9'
-cplus:       .word 43     ; '+'
-cminus:      .word 45     ; '-'
-cstar:       .word 42     ; '*'
-c_d:         .word 100    ; 'd'
-c_x:         .word 120    ; 'x'
-c_p:         .word 112    ; 'p'
-c_sp:        .word 32     ; ' '
-c_lf:        .word 10     ; '\n'
-ten:         .word 10
-limtok:      .word 4
-ctwo:        .word 2
-
 .org 0x80
 
 ; --- top level ---------------------------------------------------------
@@ -84,8 +70,8 @@ rc_done:
 ; check_ws: flag := 1 if ch is space or LF, else 0.
 check_ws:
     flag, zero, zero
-    beq ch, c_sp, cw_yes
-    beq ch, c_lf, cw_yes
+    beq ch, [' '], cw_yes
+    beq ch, ['\n'], cw_yes
     jmp cw_done
 cw_yes:
     flag, one, zero
@@ -98,10 +84,10 @@ cw_done:
 buffer_char:
     wenter
     wi, wlen, zero
-    bge wi, limtok, bc_done   ; ignore overflow
+    bge wi, [4], bc_done      ; ignore overflow
     beq wi, zero, bc_st0
     beq wi, one, bc_st1
-    sym, ctwo, zero
+    sym, [2], zero
     beq wi, sym, bc_st2
     jmp bc_st3
 bc_st0:
@@ -117,14 +103,14 @@ bc_st3:
     wb3, ch, zero
 bc_after:
     inc wlen
-    bge ch, c0, bc_maybedig
+    bge ch, ['0'], bc_maybedig
     jmp bc_done
 bc_maybedig:
-    bgt ch, c9, bc_done
+    bgt ch, ['9'], bc_done
     isdig, one, zero
-    sub dig, ch, c0
+    sub dig, ch, ['0']
     acc, acc, zero
-    mul acc, acc, ten
+    mul acc, acc, [10]
     add acc, acc, dig
 bc_done:
     wexit
@@ -195,17 +181,17 @@ tp_op:
     wi, wlen, zero
     bne wi, one, tp_done        ; only single-char operators
     wi, wb0, zero
-    sym, cplus, zero
+    sym, ['+'], zero
     beq wi, sym, tp_add
-    sym, cminus, zero
+    sym, ['-'], zero
     beq wi, sym, tp_sub
-    sym, cstar, zero
+    sym, ['*'], zero
     beq wi, sym, tp_mul
-    sym, c_d, zero
+    sym, ['d'], zero
     beq wi, sym, tp_dup
-    sym, c_x, zero
+    sym, ['x'], zero
     beq wi, sym, tp_drop
-    sym, c_p, zero
+    sym, ['p'], zero
     beq wi, sym, tp_print
     jmp tp_done
 tp_add:

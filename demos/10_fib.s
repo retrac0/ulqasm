@@ -19,7 +19,6 @@ t:      .word 0
 r1:     .word 0
 r2:     .word 0
 result: .word 0
-two:    .word 2
 
 .org 0x80
 main:
@@ -36,14 +35,14 @@ main:
 fib:
     wenter
     pop dstk, n
-    blt n, two, fib_base
+    blt n, [2], fib_base
     sub t, n, one
     push dstk, n        ; save n across the first recursive call
     push dstk, t        ; arg: n-1
     call fib
     pop dstk, r1        ; r1 = fib(n-1)
     pop dstk, n         ; restore n
-    sub t, n, two
+    sub t, n, [2]
     push dstk, r1       ; save fib(n-1) across the second recursive call
     push dstk, t        ; arg: n-2
     call fib
