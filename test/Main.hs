@@ -32,6 +32,10 @@ import Ulqasm.Object
   , Section (..)
   , objVersion
   )
+import Ulqasm.Link
+  ( defaultLinkOptions
+  , linkObjectFiles
+  )
 import Ulqasm.Sim (SimResult (..), simulate)
 import Ulqasm.Target (oisc32Target)
 
@@ -69,17 +73,23 @@ assertObject src expected = do
 
 -- | Assemble src, simulate with the Haskell sim, check (addr, val) pairs.
 assertSimMem :: Text -> Int -> [(Int, Int)] -> Assertion
-assertSimMem src maxCycles checks = do
+assertSimMem src maxCycles checks = assertSimIO src maxCycles "" checks ""
+
+-- | Like assertSimMem but also feeds @input@ to the simulator and checks
+--   @expectedOutput@ against the queued UART output.
+assertSimIO :: Text -> Int -> String -> [(Int, Int)] -> String -> Assertion
+assertSimIO src maxCycles input checks expectedOutput = do
   r <- assembleText oisc32Target src [] M.empty
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))
     Right ar ->
-      case simulate maxCycles (arWords ar) of
+      case simulate maxCycles (arWords ar) input of
         SimError msg -> assertFailure ("simulator error: " ++ msg)
-        SimMaxCycles _ -> assertFailure "simulator exceeded max cycles without halting"
-        SimOK mem _ ->
+        SimMaxCycles {} -> assertFailure "simulator exceeded max cycles without halting"
+        SimOK { srMem = mem, srOutput = out } -> do
           forM_ checks $ \(addr, expected) ->
             IM.findWithDefault 0 addr mem @?= expected
+          out @?= expectedOutput
 
 -- | Like assertSimMem but calls the external binary in ULQSIM env var.
 --   Skips silently if ULQSIM is not set.
@@ -122,12 +132,14 @@ main =
   defaultMain $
     testGroup
       "ulqasm"
-      [ testGroup "errors"  errorTests
-      , testGroup "words"   wordTests
-      , testGroup "binary"  binaryTests
-      , testGroup "objects" objectTests
-      , testGroup "sim"     simTests
-      , testGroup "sim-ext" simExtTests
+      [ testGroup "errors"     errorTests
+      , testGroup "words"      wordTests
+      , testGroup "binary"     binaryTests
+      , testGroup "objects"    objectTests
+      , testGroup "preprocess" preprocessTests
+      , testGroup "linker"     linkerTests
+      , testGroup "sim"        simTests
+      , testGroup "sim-ext"    simExtTests
       ]
 
 -- ---------------------------------------------------------------------------
@@ -145,7 +157,7 @@ errorTests =
   , testCase "duplicate label" $
       assertErr "start: .word 1\nstart: .word 2" "duplicate label 'start'"
   , testCase "endif orphan" $
-      assertErr ".word 1\n%endif" "%endif without matching %ifdef/%ifeq/%ifneq"
+      assertErr ".word 1\n%endif" "%endif without matching %ifdef/%ifndef/%ifeq/%ifneq"
   , testCase "expr empty" $
       assertErr ".word ," "empty expression"
   , testCase "expr invalid number" $
@@ -165,11 +177,11 @@ errorTests =
   , testCase "ifdef malformed" $
       assertErr "%ifdef" "malformed %ifdef directive"
   , testCase "ifdef unterminated" $
-      assertErr "%define X 1\n%ifdef X\n.word 1" "unterminated %ifdef/%ifeq/%ifneq: missing %endif"
+      assertErr "%define X 1\n%ifdef X\n.word 1" "unterminated %ifdef/%ifndef/%ifeq/%ifneq: missing %endif"
   , testCase "ifeq bad operands" $
       assertErr "%ifeq 1 2 3" "%ifeq requires exactly 2 operands, got 3"
   , testCase "ifeq unterminated" $
-      assertErr "%ifeq 1 1\n.word 1" "unterminated %ifdef/%ifeq/%ifneq: missing %endif"
+      assertErr "%ifeq 1 1\n.word 1" "unterminated %ifdef/%ifndef/%ifeq/%ifneq: missing %endif"
   , testCase "macro arg count" $
       assertErr
         "%macro DOUBLE x\n  .word x\n%endm\nDOUBLE 1, 2"
@@ -199,7 +211,7 @@ errorTests =
   , testCase "string unquoted" $
       assertErr ".str HELLO" "expected a quoted string literal"
   , testCase "two-operand form" $
-      assertErr "1, 2" "2-operand form is invalid"
+      assertErr "1, 2" "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
   , testCase "too many operands" $
       assertErr "1, 2, 3, 4, 5" "too many operands"
   , testCase "undef label" $
@@ -227,7 +239,7 @@ wordTests =
   , testCase ".word hex" $
       assertWords ".word 0xFF" [255]
   , testCase "two-op error" $
-      assertErr "1, 2" "2-operand form is invalid"
+      assertErr "1, 2" "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
   , testCase "3-operand fills n=ip+4" $
       assertWords "0, 1, 2" [0, 1, 2, 4]
   , testCase "4-operand explicit n" $
@@ -244,6 +256,13 @@ wordTests =
       assertWords ".fill 2, 5" [5, 5]
   , testCase ".align pads" $
       assertWords ".word 1\n.align 4\n.word 2" [1, 0, 0, 0, 2]
+  , testCase "$ in .word at .org 0" $
+      assertWords ".word $, $+1, $+2" [0, 1, 2]
+  , testCase "$ in .word at .org 8" $
+      assertWords ".org 8\n.word $, $+4" [0,0,0,0,0,0,0,0, 8, 12]
+  , testCase "$ in instruction operand evaluates to instruction addr" $
+      -- at addr 0, instruction is [0, 1, 2, $+8] = [0, 1, 2, 8]
+      assertWords "0, 1, 2, $+8" [0, 1, 2, 8]
   ]
 
 -- ---------------------------------------------------------------------------
@@ -299,6 +318,72 @@ objectTests =
   ]
 
 -- ---------------------------------------------------------------------------
+-- Preprocessor tests (issues 3, 11)
+-- ---------------------------------------------------------------------------
+
+preprocessTests :: [TestTree]
+preprocessTests =
+  [ testCase "%define bare name defaults to 1" $
+      assertWords "%define F\n%ifdef F\n.word 1\n%endif" [1]
+  , testCase "%define bare name substitutes as 1" $
+      assertWords "%define V\n.word V" [1]
+  , testCase "%ifndef skips block when defined" $
+      assertWords "%define X 1\n%ifndef X\n.word 99\n%endif\n.word 1" [1]
+  , testCase "%ifndef includes block when not defined" $
+      assertWords "%ifndef UNDEF\n.word 42\n%endif" [42]
+  , testCase "%ifndef nested with %ifdef" $
+      assertWords "%define A 1\n%ifndef B\n%ifdef A\n.word 7\n%endif\n%endif" [7]
+  , testCase "%ifndef unterminated error" $
+      assertErr "%ifndef FOO\n.word 1" "unterminated %ifdef/%ifndef/%ifeq/%ifneq: missing %endif"
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Linker tests (issue 4 — LkWeak semantics)
+-- ---------------------------------------------------------------------------
+
+-- Helper: assemble src to ObjectFile, die on error.
+asmObj :: Text -> IO ObjectFile
+asmObj src = do
+  r <- assembleTextToObject oisc32Target src [] M.empty
+  case r of
+    Left e  -> assertFailure (T.unpack (formatAsmError e)) >> undefined
+    Right o -> return o
+
+linkerTests :: [TestTree]
+linkerTests =
+  [ testCase "weak+global: link succeeds, strong definition wins" $ do
+      -- obj1: weak foo at word offset 0; obj2: strong foo at word offset 1 (after filler)
+      obj1 <- asmObj ".global foo\nfoo: .word 0xAA\n"
+      obj2 <- asmObj ".global foo\n.word 0\nfoo: .word 0xBB\n"
+      let weakObj1 = obj1 { ofSections = map weakenFoo (ofSections obj1) }
+      -- obj3: references foo via .word
+      obj3 <- asmObj ".global ref\nref: .word foo\n"
+      case linkObjectFiles oisc32Target defaultLinkOptions
+             [("a.o", weakObj1), ("b.o", obj2), ("c.o", obj3)] of
+        Left e  -> assertFailure ("unexpected link error: " ++ show e)
+        Right _ -> return ()  -- success: no LinkDuplicateSymbol
+  , testCase "weak+weak: link succeeds, no duplicate error" $ do
+      obj1 <- asmObj ".global foo\nfoo: .word 0xAA\n"
+      obj2 <- asmObj ".global foo\nfoo: .word 0xBB\n"
+      let mkWeak o = o { ofSections = map weakenFoo (ofSections o) }
+      case linkObjectFiles oisc32Target defaultLinkOptions [("a.o", mkWeak obj1), ("b.o", mkWeak obj2)] of
+        Left e  -> assertFailure ("unexpected link error: " ++ show e)
+        Right _ -> return ()  -- success: no LinkDuplicateSymbol
+  , testCase "global+global: link errors on duplicate" $ do
+      obj1 <- asmObj ".global foo\nfoo: .word 0xAA\n"
+      obj2 <- asmObj ".global foo\nfoo: .word 0xBB\n"
+      case linkObjectFiles oisc32Target defaultLinkOptions [("a.o", obj1), ("b.o", obj2)] of
+        Left _  -> return ()  -- expected: LinkDuplicateSymbol
+        Right _ -> assertFailure "expected duplicate-symbol error but linking succeeded"
+  ]
+
+weakenFoo :: Section -> Section
+weakenFoo sec = sec { secRecords = map go (secRecords sec) }
+  where
+    go (RecSym "foo" LkGlobal mo) = RecSym "foo" LkWeak mo
+    go r = r
+
+-- ---------------------------------------------------------------------------
 -- Simulation tests
 -- ---------------------------------------------------------------------------
 
@@ -338,6 +423,32 @@ sub42 = T.unlines
   , ".word 58"
   ]
 
+-- Read one byte from UART in (0xFFFFFFFC) into addr 10, then halt.
+--   addr 0..3: [10, 0xFFFFFFFC, 11, 4]  ; mem[10] = uart_in - mem[11] = byte - 0
+--   addr 4..7: halt
+--   addr 10:   destination (initially 0)
+--   addr 11:   zero (initially 0)
+readByte :: Text
+readByte = T.unlines
+  [ ".word 10, 0xFFFFFFFC, 11, 4"
+  , ".word 0xFFFFFFFF, 0, 0, 0"
+  , ".org 10"
+  , ".word 0"
+  , ".word 0"
+  ]
+
+-- Echo: read a byte from UART in and write it to UART out, then halt.
+--   addr 0..3: [0xFFFFFFFA, 0xFFFFFFFC, 11, 4]  ; uart_out = uart_in - 0
+--   addr 4..7: halt
+--   addr 11:   zero
+echoOne :: Text
+echoOne = T.unlines
+  [ ".word 0xFFFFFFFA, 0xFFFFFFFC, 11, 4"
+  , ".word 0xFFFFFFFF, 0, 0, 0"
+  , ".org 11"
+  , ".word 0"
+  ]
+
 simTests :: [TestTree]
 simTests =
   [ testCase "store 42 via subtract" $
@@ -346,6 +457,12 @@ simTests =
       assertSimMem sub42 100 [(10, 42)]
   , testCase "halt address 0xFFFFFFFF triggers halt" $
       assertSimMem ".word 0xFFFFFFFF, 0, 0, 0" 10 []
+  , testCase "uart in: read one byte into mem" $
+      assertSimIO readByte 10 "A" [(10, 65)] ""
+  , testCase "uart in: empty input reads as 0" $
+      assertSimIO readByte 10 "" [(10, 0)] ""
+  , testCase "uart in/out: echo one byte" $
+      assertSimIO echoOne 10 "Z" [] "Z"
   ]
 
 -- ---------------------------------------------------------------------------

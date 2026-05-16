@@ -319,7 +319,7 @@ reported as an error.
 Defines `NAME` as a text substitution. After the `substitute` phase, every occurrence of
 `NAME` as a complete word (not a substring of a longer identifier) is replaced with `VALUE`.
 
-- If `VALUE` is omitted, `NAME` is replaced with an empty string.
+- If `VALUE` is omitted, `NAME` is defined with value `1` (matching the CLI `-D NAME` behaviour).
 - `%define` lines are removed from the source before assembly.
 - CLI flag `-D NAME=VALUE` defines a symbol from the command line; `-D NAME` (no value)
   defines with value `1`. CLI definitions take priority over in-file definitions.
@@ -360,33 +360,24 @@ the first non-empty line of the expanded body.
 **Restrictions:**
 - Macro definitions may not be nested (`%macro` inside a `%macro` body is an error).
 - Redefining a macro is an error.
-- Direct recursion (a macro expanding itself) is detected and reported as an error.
-- Mutual recursion (A expands B which expands A) is **not** detected and will cause a
-  stack overflow. See [§8](#8-ambiguities-and-known-issues).
+- Direct and mutual recursion (A→A, or A→B→A) are both detected and reported as an error.
 
 ### 3.4 Conditional Assembly
 
 ```asm
-%ifdef NAME
-    ; assembled if NAME is defined (by %define or -D)
-%endif
-
-%ifeq EXPR1 EXPR2
-    ; assembled if EXPR1 == EXPR2
-%endif
-
-%ifneq EXPR1 EXPR2
-    ; assembled if EXPR1 != EXPR2
-%endif
+%ifdef NAME          ; assembled if NAME is defined (by %define or -D)
+%ifndef NAME         ; assembled if NAME is NOT defined
+%ifeq EXPR1 EXPR2    ; assembled if EXPR1 == EXPR2
+%ifneq EXPR1 EXPR2   ; assembled if EXPR1 != EXPR2
+%endif               ; closes any of the above
 ```
 
 Conditionals may be nested. Every opened block must be closed with `%endif`.
 
 **Important:** `%ifeq` and `%ifneq` evaluate their operands using numeric expressions only.
-Assembly labels are not available at this point in the pipeline. Only numeric literals and
-values from `%define` / `-D` substitutions are accessible.
-
-There is no `%ifndef` directive. See [§8](#8-ambiguities-and-known-issues) for a workaround.
+Assembly labels are not available at this point in the pipeline; only numeric literals and
+values from `%define` / `-D` substitutions are accessible. Using a label name will produce
+an "undefined label" error with a note explaining the restriction.
 
 ---
 
@@ -439,22 +430,23 @@ ulqld [-o OUTPUT] [--text=ADDR] INPUT...
 |------|--------|
 | `-o OUTPUT` | Output file path. Default: `a.out`. |
 | `--text=ADDR` | Base address of the `text` section. Default: `0`. |
+| `--NAME=ADDR` | Base address of any other section named `NAME`. |
 | `INPUT...` | One or more object files to link (required). |
 
-`ADDR` is parsed as: `0xHEX` (hex), `0oOCT` (octal), `0DIG…` (leading-zero octal), or
-plain decimal.
+`ADDR` is parsed as: `0xHEX` or `0XHEX` (hex), `0oOCT` or `0OOCT` (octal), or plain
+decimal. A bare leading zero is **not** octal (unlike C); use the `0o` prefix for octal.
 
 **Section layout:**
 - Sections are ordered by the first occurrence of each section name across all input files.
 - Contributions to the same section from multiple input files are concatenated in
   input-file order.
-- The `text` section base is set by `--text`; all other sections default to base address 0.
-  If multiple sections are present, bases for non-`text` sections must be managed manually
-  (see [§8](#8-ambiguities-and-known-issues)).
+- Use `--text=ADDR` or the general `--NAME=ADDR` form to set base addresses. Sections
+  without an explicit base default to address 0.
 
 **Symbol resolution** (tried in order):
 1. Local symbol defined in the same object file.
-2. Global (`LkGlobal`) or weak (`LkWeak`) symbol visible across all inputs.
+2. Global (`LkGlobal`) or weak (`LkWeak`) symbol visible across all inputs. A strong global
+   silently overrides a weak definition; weak+weak keeps the first; global+global errors.
 3. Unique-name fallback: if a local symbol with the given name appears in exactly one
    location across all inputs, it is resolved even without being declared global. This
    allows single-file builds assembled with `-c` to reference all labels.
@@ -660,77 +652,56 @@ done:   halt
 
 ---
 
-## 8. Ambiguities and Known Issues
+## 8. Notes and Known Limitations
 
-The items below are inconsistencies or omissions identified during documentation. They are
-recorded here for future attention.
+Items originally flagged during documentation, with current status.
 
-**1. `.globl` alias is undocumented in source comments and examples.**
-The assembler accepts both `.global` and `.globl` (Assemble.hs:181, 246, 392, 398), but
-`.globl` appears in no comments, examples, or tests. It should either be documented or
-removed.
+**1. `.globl` alias — Fixed.**
+`.globl` is now documented in source comments as an alias for `.global`.
 
-**2. Error message "2-operand form is invalid" is counted from an internal perspective.**
-When the user writes `d, a` (two comma-separated fields, which would be `d` as mnemonic
-and `a` as the sole operand), the error says "2-operand form is invalid". The count of
-"2" includes the mnemonic as the first operand. Users who count "mnemonic" and "operand"
-separately will see this as a confusing "the only invalid form has a name that sounds like
-it should be valid". A clearer message would be "instructions require 1, 3, or 4 fields".
+**2. Confusing error message for 2-field form — Fixed.**
+The error now reads "instructions take 1, 3, or 4 fields (d [, a, b [, n]])".
 
-**3. `%define NAME` with no value silently replaces the name with an empty string.**
-In a source file, `%define FOO` (no value) sets FOO to `""`, so every occurrence of `FOO`
-is replaced with nothing. At the command line, `-D FOO` (no value) sets FOO to `"1"`.
-The two behaviors are inconsistent and the file-level form is easy to misuse.
+**3. `%define NAME` value inconsistency — Fixed.**
+Bare `%define NAME` (no value) now defaults to `"1"`, matching `-D NAME` at the CLI.
 
-**4. `LkWeak` symbols are not treated weakly by the linker.**
-The object format and parser support `weak` linkage, but the linker places weak symbols
-into the same global table as strong (`global`) symbols and reports `LinkDuplicateSymbol`
-on collision. True weak semantics (a weak definition is silently overridden by a strong
-one) are not implemented.
+**4. `LkWeak` not treated weakly — Fixed.**
+The linker now implements proper weak semantics: weak+weak keeps the first definition
+silently; a strong `global` overrides a prior weak definition silently; global+global
+with different addresses still errors.
 
-**5. Explicit `sym` offsets exist only in the object parser, not the assembler.**
-The object format allows `sym NAME local 42` (explicit section-relative offset), but the
-assembler always emits `sym NAME local` (no offset, implicit current position). The parser
-handles the explicit form; the assembler never produces it. This is either an
-undocumented extension or dead code.
+**5. Explicit `sym` offsets only in the parser.**
+The `sym NAME lk OFFSET` form in object files is a format-level extension that the
+assembler never produces. It is documented in source comments and kept for hand-written
+objects or future tooling; no code change was needed.
 
-**6. `showOct` in Link.hs produces hex output.**
-The helper `showOct` (Link.hs:406) is named "Oct" but uses `showIntAtBase 16` and prefixes
-`0x`. The name is misleading for maintainers, though it does not affect the correctness of
-any user-visible output (it is only used in `renderMap`).
+**6. `showOct` dead code — Fixed.**
+The dead `showOct` function (which showed hex despite its name) has been removed.
 
-**7. Mutual macro recursion is not detected.**
-`expandMacros` prevents a macro from directly invoking itself, but does not detect mutual
-recursion (macro A expands to a call to B, which expands to a call to A). This will
-exhaust the Haskell stack rather than producing a clean error.
+**7. Mutual macro recursion — Not an issue.**
+`expandMacros` correctly accumulates the `expanding` set through nested calls, so both
+direct (A→A) and mutual (A→B→A) recursion produce a clean error.
 
-**8. `%ifeq` / `%ifneq` cannot reference assembly labels.**
-The expressions in `%ifeq EXPR1 EXPR2` are evaluated with an empty label map (Preprocess.hs:416).
-Only numeric literals and `%define`-substituted values are available. A user who writes
-`%ifeq myLabel 0` will receive an "undefined label" error rather than a meaningful
-"labels are not available in conditionals" message.
+**8. Opaque error in `%ifeq`/`%ifneq` — Fixed.**
+When `evalExpr` fails inside a conditional directive, the error message now appends
+"(note: assembly labels are not available in %ifeq/%ifneq)".
 
-**9. `sectionWords` silently discards relocation records.**
-`sectionWords` (Object.hs:63) returns a list of words, skipping `RecReloc` records. This
-means callers get pre-relocation (placeholder) values, not final resolved values. The
-function is used in tests; callers that expect resolved addresses will get wrong results.
+**9. `sectionWords` discards relocations — Documented.**
+`sectionWords` intentionally returns pre-relocation placeholder values. This is now
+stated in its Haddock comment. Callers needing resolved values must go through the
+linker.
 
-**10. Linker provides no way to set base addresses for non-`text` sections.**
-`ulqld --text=ADDR` sets the base for the `text` section only. All other sections receive
-base 0, which overlaps with `text` if `text` also starts at 0. Linking multi-section
-programs requires calling `linkObjectFiles` from code with a custom `LinkOptions`.
+**10. No section base flags for non-`text` sections — Fixed.**
+`ulqld` now accepts `--NAME=ADDR` for any section name, not just `--text=ADDR`.
 
-**11. `%ifndef` is absent.**
-There is no `%ifndef` directive. The workaround is `%ifeq NAME 0` if `NAME` is numeric,
-or restructuring the conditional.
+**11. `%ifndef` absent — Fixed.**
+`%ifndef NAME` is now supported, assembling its block when `NAME` is not defined.
 
-**12. `--text=` uses C-style leading-zero octal; assembly expressions do not.**
-In the linker CLI, `parseAddr` treats a leading `0` (without `x` or `o`) as octal
-(e.g. `--text=010` means 8). Assembly source expressions require `0o` for octal. The two
-number parsers are inconsistent.
+**12. Bare leading-zero octal in `--text=` — Fixed.**
+`parseAddr` no longer treats a bare leading zero as octal. Use `0o` for octal, matching
+assembly expression syntax. (`0x` and `0X` for hex, `0o` and `0O` for octal; otherwise decimal.)
 
-**13. No explicit instruction-versus-data marker in the syntax.**
-Because the `d` field occupies the syntactic mnemonic slot, the parser cannot reliably
-distinguish an instruction from a raw-word emission without counting commas. Adding an
-explicit keyword prefix (e.g. `op d, a, b`) would make the grammar unambiguous and allow
-cleaner diagnostics, at the cost of backward compatibility with existing source files.
+**13. No explicit instruction keyword (open question).**
+Because the `d` field occupies the syntactic mnemonic slot, the grammar distinguishes
+instructions from raw-word emission by comma count alone. A keyword prefix (e.g. `op`)
+would make this unambiguous but break existing source files. Left as a design question.

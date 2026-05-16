@@ -383,8 +383,9 @@ parseDefine t
   | "%define" `T.isPrefixOf` t =
       let rest = T.strip (T.drop (T.length "%define") t)
           (name, afterName) = T.span isMacroNameChar rest
-          val = T.strip (T.dropWhile isSpace afterName)
-       in if T.null name then Nothing else Just (name, val)
+          val  = T.strip (T.dropWhile isSpace afterName)
+          val' = if T.null val then "1" else val  -- bare %define NAME defaults to "1" like -D
+       in if T.null name then Nothing else Just (name, val')
   | otherwise = Nothing
 
 filterConditionals :: Int -> [SourceLine] -> M.Map Text Text -> Either AsmError [SourceLine]
@@ -394,10 +395,15 @@ filterConditionals wordMask slines defineTable = go [] [] slines
       case stack of
         [] -> Right (reverse out)
         (openFn, openLn, _) : _ ->
-          Left $ AsmError openFn openLn "unterminated %ifdef/%ifeq/%ifneq: missing %endif"
+          Left $ AsmError openFn openLn "unterminated %ifdef/%ifndef/%ifeq/%ifneq: missing %endif"
     go out stack (sl : sls) =
       let line = slText sl
-       in if "%ifdef" `T.isPrefixOf` line
+       in if "%ifndef" `T.isPrefixOf` line
+            then case parseIfndef line of
+                  Nothing -> Left $ AsmError (slPath sl) (slLineNo sl) "malformed %ifndef directive"
+                  Just name ->
+                    go out ((slPath sl, slLineNo sl, not (name `M.member` defineTable)) : stack) sls
+            else if "%ifdef" `T.isPrefixOf` line
             then case parseIfdef line of
                   Nothing -> Left $ AsmError (slPath sl) (slLineNo sl) "malformed %ifdef directive"
                   Just name ->
@@ -422,12 +428,16 @@ filterConditionals wordMask slines defineTable = go [] [] slines
                                       then a == b
                                       else a /= b
                                in go out ((slPath sl, slLineNo sl, ok) : stack) sls
-                            (Left e, _) -> Left e
-                            (_, Left e) -> Left e
+                            (Left (AsmError _ _ msg), _) ->
+                              Left $ AsmError (slPath sl) (slLineNo sl) $
+                                msg <> " (note: assembly labels are not available in " <> directive <> ")"
+                            (_, Left (AsmError _ _ msg)) ->
+                              Left $ AsmError (slPath sl) (slLineNo sl) $
+                                msg <> " (note: assembly labels are not available in " <> directive <> ")"
                 Nothing ->
                   if T.strip line == "%endif"
                     then case stack of
-                      [] -> Left $ AsmError (slPath sl) (slLineNo sl) "%endif without matching %ifdef/%ifeq/%ifneq"
+                      [] -> Left $ AsmError (slPath sl) (slLineNo sl) "%endif without matching %ifdef/%ifndef/%ifeq/%ifneq"
                       _ : st -> go out st sls
                     else
                       if all (\(_, _, active) -> active) stack
@@ -450,8 +460,15 @@ parseIfdef line =
       (name, trail) = T.span isMacroNameChar rest0
    in if T.null name
         then Nothing
-        else
-          if T.all isSpace trail then Just name else Nothing
+        else if T.all isSpace trail then Just name else Nothing
+
+parseIfndef :: Text -> Maybe Text
+parseIfndef line =
+  let rest0 = T.strip (T.drop (T.length "%ifndef") line)
+      (name, trail) = T.span isMacroNameChar rest0
+   in if T.null name
+        then Nothing
+        else if T.all isSpace trail then Just name else Nothing
 
 substitute :: [SourceLine] -> M.Map Text Text -> [SourceLine]
 substitute sls dm = map go sls

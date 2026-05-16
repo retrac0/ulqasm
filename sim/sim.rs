@@ -1,12 +1,14 @@
 // sim.rs — OISC-32 simulator
 //
-// Machine: mem[d] = mem[a] - mem[b]; if mem[a] > mem[b]: pc = n else: pc += 4
-// All addresses are 32-bit signed integers.
+// Machine: mem[d] = mem[a] - mem[b]; if mem[a] <= mem[b] (zero or borrow): pc = n else: pc += 4
+// All addresses are 32-bit values.
 //
-// MMIO (at signed address -1 .. -6):
-//   -1  (0xFFFFFFFF) : halt  — write here to terminate cleanly
-//   -6  (0xFFFFFFFA) : UART char  — write sends char to stdout; read returns 0
-//   -5  (0xFFFFFFFB) : UART ready — read returns 1 if stdin byte available, else 0
+// MMIO (top of 32-bit address space):
+//   0xFFFFFFFF : halt        — write D=halt to terminate cleanly
+//   0xFFFFFFFA : char out    — write low byte to stdout
+//   0xFFFFFFFB : out ready   — read returns 1 (stdout always ready)
+//   0xFFFFFFFC : char in     — read consumes & returns next stdin byte (blocking)
+//   0xFFFFFFFD : in ready    — read returns 1 if stdin has a byte, else 0
 //
 // Usage: sim <binary.bin> [--maxcycles N] [--dump]
 //
@@ -15,12 +17,14 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::process;
 
-const HALT_ADDR:       i32 = -1i32;  // 0xFFFFFFFF
-const UART_CHAR_ADDR:  i32 = -6i32;  // 0xFFFFFFFA
-const UART_READY_ADDR: i32 = -5i32;  // 0xFFFFFFFB
+const HALT_ADDR:           i32 = -1i32;  // 0xFFFFFFFF
+const UART_CHAR_OUT_ADDR:  i32 = -6i32;  // 0xFFFFFFFA
+const UART_OUT_READY_ADDR: i32 = -5i32;  // 0xFFFFFFFB
+const UART_CHAR_IN_ADDR:   i32 = -4i32;  // 0xFFFFFFFC
+const UART_IN_READY_ADDR:  i32 = -3i32;  // 0xFFFFFFFD
 
 struct Sim {
     mem: HashMap<i32, i32>,
@@ -40,22 +44,24 @@ impl Sim {
 
     fn rd(&self, addr: i32) -> i32 {
         match addr {
-            UART_CHAR_ADDR  => 0,
-            UART_READY_ADDR => {
-                if stdin_has_byte() { 1 } else { 0 }
-            }
+            UART_CHAR_OUT_ADDR  => 0,
+            UART_OUT_READY_ADDR => 1,
+            UART_CHAR_IN_ADDR   => read_stdin_byte() as i32,
+            UART_IN_READY_ADDR  => if stdin_has_byte() { 1 } else { 0 },
             _ => *self.mem.get(&addr).unwrap_or(&0),
         }
     }
 
     fn wr(&mut self, addr: i32, val: i32) {
         match addr {
-            UART_CHAR_ADDR => {
+            UART_CHAR_OUT_ADDR => {
                 let ch = (val as u8) as char;
                 print!("{}", ch);
                 let _ = io::stdout().flush();
             }
-            UART_READY_ADDR => {}  // read-only
+            UART_OUT_READY_ADDR => {}  // read-only
+            UART_CHAR_IN_ADDR   => {}  // read-only
+            UART_IN_READY_ADDR  => {}  // read-only
             _ => {
                 self.mem.insert(addr, val);
             }
@@ -80,7 +86,7 @@ impl Sim {
             let vb = self.rd(b);
             let result = va.wrapping_sub(vb);
             self.wr(d, result);
-            self.pc = if va > vb { n } else { self.pc.wrapping_add(4) };
+            self.pc = if (va as u32) <= (vb as u32) { n } else { self.pc.wrapping_add(4) };
             self.cycles += 1;
         }
     }
@@ -102,6 +108,15 @@ impl Sim {
 enum RunResult {
     Halted,
     MaxCycles,
+}
+
+// Blocking read of one byte from stdin. Returns 0 on EOF or error.
+fn read_stdin_byte() -> u8 {
+    let mut buf = [0u8; 1];
+    match io::stdin().lock().read_exact(&mut buf) {
+        Ok(()) => buf[0],
+        Err(_) => 0,
+    }
 }
 
 fn stdin_has_byte() -> bool {

@@ -185,13 +185,18 @@ parseAtom wm t m fp ln i =
                    in if k' >= T.length t || T.index t k' /= ')'
                         then Left $ AsmError fp ln $ "in '" <> t <> "': expected ')'"
                         else Right (v, k' + 1)
-                else
-                  if isDigit c
-                    then readNumber t fp ln j
-                    else
-                      if isLabelStart c
-                        then readLabel t m fp ln j
-                        else Left $ AsmError fp ln $ "in '" <> t <> "': unexpected '" <> T.singleton c <> "'"
+                else if c == '$'
+                  then case M.lookup "$" m of
+                    Just v  -> Right (v, j + 1)
+                    Nothing -> Left $ AsmError fp ln $
+                      "in '" <> t <> "': '$' (current address) not available here"
+                  else
+                    if isDigit c
+                      then readNumber t fp ln j
+                      else
+                        if isLabelStart c
+                          then readLabel t m fp ln j
+                          else Left $ AsmError fp ln $ "in '" <> t <> "': unexpected '" <> T.singleton c <> "'"
 
 isLabelStart :: Char -> Bool
 isLabelStart c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'

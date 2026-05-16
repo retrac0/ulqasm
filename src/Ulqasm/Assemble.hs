@@ -142,7 +142,7 @@ delta tgt mnem ops labels fp ln =
         _ ->
           case length (splitComma ops) of
             0 -> Right 1
-            1 -> Left $ AsmError fp ln "2-operand form is invalid"
+            1 -> Left $ AsmError fp ln "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
             2 -> Right (tInstrWords tgt)
             3 -> Right (tInstrWords tgt)
             _ -> Left $ AsmError fp ln "too many operands"
@@ -178,7 +178,7 @@ linkageMapFromStmts = foldl apply M.empty
       let names = linkageDirectiveSyms (stOps st)
        in case T.toLower (T.strip (stMnem st)) of
             ".global" -> foldl (\m' n -> M.insert n LkGlobal m') m names
-            ".globl" -> foldl (\m' n -> M.insert n LkGlobal m') m names
+            ".globl"  -> foldl (\m' n -> M.insert n LkGlobal m') m names -- alias for .global
             ".local" -> foldl (\m' n -> M.insert n LkLocal m') m names
             _ -> m
 
@@ -186,8 +186,8 @@ isLinkageDirective :: Text -> Bool
 isLinkageDirective m =
   case T.toLower (T.strip m) of
     ".global" -> True
-    ".globl" -> True
-    ".local" -> True
+    ".globl"  -> True -- alias for .global
+    ".local"  -> True
     _ -> False
 
 -- ---------------------------------------------------------------------------
@@ -233,15 +233,16 @@ encodeStmt tgt stmt labels =
 encMnem :: Target -> Text -> [Text] -> Text -> FilePath -> Int -> Int -> M.Map Text Int -> Either AsmError [Int]
 encMnem tgt mnem _ops opsStr fp ln addr labels =
   let wm = tWordMask tgt
-      ev t = evalExpr wm (T.strip t) labels fp ln
+      labels' = M.insert "$" addr labels
+      ev t = evalExpr wm (T.strip t) labels' fp ln
       dStr = T.dropWhileEnd (== ',') mnem
       nImplicit = addr + tInstrWords tgt
    in case T.toLower mnem of
-        ".word"    -> encWord tgt fp ln (splitOps opsStr) labels
+        ".word"    -> encWord tgt fp ln (splitOps opsStr) labels'
         ".str"     -> encStr fp ln opsStr
         ".strz"    -> encStrz fp ln opsStr
-        ".fill"    -> encFill tgt fp ln (splitOps opsStr) labels
-        ".align"   -> encAlign tgt addr fp ln (splitOps opsStr) labels
+        ".fill"    -> encFill tgt fp ln (splitOps opsStr) labels'
+        ".align"   -> encAlign tgt addr fp ln (splitOps opsStr) labels'
         ".global"  -> Right []
         ".globl"   -> Right []
         ".local"   -> Right []
@@ -249,7 +250,7 @@ encMnem tgt mnem _ops opsStr fp ln addr labels =
         _ ->
           case splitComma opsStr of
             []        -> (:[]) <$> ev dStr
-            [_]       -> Left $ AsmError fp ln "2-operand form is invalid"
+            [_]       -> Left $ AsmError fp ln "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
             [a, b]    -> do
               d  <- ev dStr
               av <- ev a
@@ -379,26 +380,31 @@ emitStmt tgt st labels _ =
       ln = stLine st
       addr = stAddr st
       wm = tWordMask tgt
-      ev t = evalExpr wm (T.strip t) labels fp ln
+      labels' = M.insert "$" addr labels
+      ev t = evalExpr wm (T.strip t) labels' fp ln
       mkWord t =
         let s = T.strip t
         in if isSimpleLabel s
              then Right [RecWord 0, RecReloc RkWord s 0]
-             else (:[]) . RecWord <$> ev s
+             else if T.any (== '$') s
+                    then do
+                      w <- ev s
+                      Right [RecWord (w .&. wm), RecReloc RkWordSelf "" 0]
+                    else (:[]) . RecWord <$> ev s
    in case mn of
         ""         -> Right ([], 0)
         ".global"  -> Right ([], 0)
         ".globl"   -> Right ([], 0)
         ".local"   -> Right ([], 0)
         ".section" -> Right ([], 0)
-        ".word"    -> encodeDotWord tgt (splitOps (stOps st)) fp ln labels
+        ".word"    -> encodeDotWord tgt (splitOps (stOps st)) fp ln labels'
         ".str"     -> do ws <- encStr fp ln (stOps st)
                          Right (map RecWord ws, length ws)
         ".strz"    -> do ws <- encStrz fp ln (stOps st)
                          Right (map RecWord ws, length ws)
-        ".fill"    -> do ws <- encFill tgt fp ln (splitOps (stOps st)) labels
+        ".fill"    -> do ws <- encFill tgt fp ln (splitOps (stOps st)) labels'
                          Right (map RecWord ws, length ws)
-        ".align"   -> do ws <- encAlign tgt addr fp ln (splitOps (stOps st)) labels
+        ".align"   -> do ws <- encAlign tgt addr fp ln (splitOps (stOps st)) labels'
                          Right (map RecWord ws, length ws)
         _ ->
           let dStr   = T.dropWhileEnd (== ',') (stMnem st)
@@ -408,7 +414,7 @@ emitStmt tgt st labels _ =
                [] -> do
                  ws <- mkWord dStr
                  Right (ws, 1)
-               [_] -> Left $ AsmError fp ln "2-operand form is invalid"
+               [_] -> Left $ AsmError fp ln "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
                [a, b] -> do
                  dWs <- mkWord dStr
                  aWs <- mkWord a
@@ -431,7 +437,7 @@ encodeDotWord
   -> M.Map Text Int
   -> Either AsmError ([SecRecord], Int)
 encodeDotWord tgt ops fp ln labels =
-  if any isSimpleLabel (map T.strip ops)
+  if any needsReloc (map T.strip ops)
     then do
       recs <- concat <$> mapM oneWord ops
       Right (recs, length ops)
@@ -439,13 +445,18 @@ encodeDotWord tgt ops fp ln labels =
       ws <- encWord tgt fp ln ops labels
       Right (map RecWord ws, length ops)
   where
+    needsReloc v = isSimpleLabel v || T.any (== '$') v
     oneWord raw =
       let v = T.strip raw
        in if isSimpleLabel v
             then Right [RecWord 0, RecReloc RkWord v 0]
-            else do
-              w <- evalExpr (tWordMask tgt) v labels fp ln
-              Right [RecWord (w .&. tWordMask tgt)]
+            else if T.any (== '$') v
+                   then do
+                     w <- evalExpr (tWordMask tgt) v labels fp ln
+                     Right [RecWord (w .&. tWordMask tgt), RecReloc RkWordSelf "" 0]
+                   else do
+                     w <- evalExpr (tWordMask tgt) v labels fp ln
+                     Right [RecWord (w .&. tWordMask tgt)]
 
 -- ---------------------------------------------------------------------------
 -- Driver

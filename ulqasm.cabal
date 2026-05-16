@@ -34,7 +34,9 @@ executable ulqas
   default-language: GHC2021
   build-depends:
     base >= 4.16 && < 5,
+    bytestring,
     containers,
+    directory,
     filepath,
     text,
     ulqasm
@@ -45,6 +47,10 @@ executable ulqld
   default-language: GHC2021
   build-depends:
     base >= 4.16 && < 5,
+    bytestring,
+    containers,
+    directory,
+    filepath,
     text,
     ulqasm
 

@@ -41,7 +41,8 @@ data SecRecord
     RecWord !Int
   | -- | A run of n zero words.
     RecZero !Int
-  | -- | Symbol at the current offset (Nothing) or an explicit offset (Just n).
+  | -- | Symbol at the current offset (Nothing) or an explicit section-relative offset (Just n).
+    --   The assembler always emits Nothing; Just is a format-level extension for hand-written objects.
     RecSym !Text !Linkage !(Maybe Int)
   | -- | Sticky source pointer for following words.
     RecLoc !FilePath !Int
@@ -60,6 +61,8 @@ data ObjectFile = ObjectFile
   , ofSections :: ![Section]
   } deriving (Eq, Show)
 
+-- | Return the raw (pre-relocation) word values for a section.
+--   RecReloc entries are skipped; callers receive placeholder values, not resolved addresses.
 sectionWords :: Section -> [Int]
 sectionWords sec = go (secRecords sec)
   where

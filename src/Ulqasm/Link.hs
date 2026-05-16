@@ -15,13 +15,12 @@ module Ulqasm.Link (
 
 import Control.Monad (foldM)
 import Data.Bits ((.&.))
-import Data.Char (intToDigit)
 import Data.List (foldl', nub, sortBy)
 import Data.Ord (comparing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Map.Strict as M
-import Numeric (showIntAtBase)
+import qualified Data.Set as S
 
 import Ulqasm.Object
 import Ulqasm.Target (Target (..))
@@ -232,9 +231,10 @@ layoutSection items =
 ------------------------------------------------------------
 
 data SymbolEnv = SymbolEnv
-  { seGlobal :: !(M.Map Text Int)
-  , seLocal :: !(M.Map (FilePath, Text) Int)
+  { seGlobal          :: !(M.Map Text Int)
+  , seLocal           :: !(M.Map (FilePath, Text) Int)
   , seUniqueLocalName :: !(M.Map Text Int)
+  , seWeakNames       :: !(S.Set Text)  -- seGlobal entries that came from LkWeak definitions
   }
   deriving (Show)
 
@@ -288,7 +288,7 @@ buildSymbolEnv
   -> [(Text, Layout, [Item])]
   -> Either LinkError SymbolEnv
 buildSymbolEnv bases sections = do
-  env <- foldM mergeSection (SymbolEnv M.empty M.empty M.empty) sections
+  env <- foldM mergeSection (SymbolEnv M.empty M.empty M.empty S.empty) sections
   ulns <- uniqueLocalNamesFromSections bases sections
   pure (env {seUniqueLocalName = ulns})
   where
@@ -306,15 +306,27 @@ buildSymbolEnv bases sections = do
              in case lk of
                   LkLocal ->
                     Right env {seLocal = M.insert (objFp, name) addr (seLocal env)}
-                  LkGlobal -> insertG name addr env
-                  LkWeak -> insertG name addr env
+                  LkGlobal -> insertG name LkGlobal addr env
+                  LkWeak   -> insertG name LkWeak   addr env
                   LkExtern -> Right env
       _ -> Right env
 
-    insertG name addr env = case M.lookup name (seGlobal env) of
-      Just prev
-        | prev /= addr -> Left (LinkDuplicateSymbol name prev addr)
-      _ -> Right $ env {seGlobal = M.insert name addr (seGlobal env)}
+    insertG name lk addr env =
+      case M.lookup name (seGlobal env) of
+        Nothing ->
+          Right $ env { seGlobal    = M.insert name addr (seGlobal env)
+                      , seWeakNames = if lk == LkWeak
+                                        then S.insert name (seWeakNames env)
+                                        else seWeakNames env }
+        Just _
+          | lk == LkWeak ->
+              Right env  -- weak never overrides an existing entry
+          | S.member name (seWeakNames env) ->
+              -- strong global overrides a previously-weak entry
+              Right $ env { seGlobal    = M.insert name addr (seGlobal env)
+                          , seWeakNames = S.delete name (seWeakNames env) }
+          | otherwise ->
+              Left (LinkDuplicateSymbol name (seGlobal env M.! name) addr)
 
 resolveSym :: FilePath -> Text -> SymbolEnv -> Either LinkError Int
 resolveSym objFp name env =
@@ -402,12 +414,6 @@ renderMap lr = T.unlines $
 
 padR :: Int -> Text -> Text
 padR n t = t <> T.replicate (max 0 (n - T.length t)) " "
-
-showOct :: Int -> Text
-showOct n =
-  let s = showIntAtBase 16 intToDigit (abs n) ""
-      s' = if null s then "0" else s
-   in T.pack (if n < 0 then "-0x" ++ s' else "0x" ++ s')
 
 tshow :: Show a => a -> Text
 tshow = T.pack . show

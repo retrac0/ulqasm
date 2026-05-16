@@ -1,7 +1,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 module Main where
 
-import Data.List (stripPrefix)
+import Data.List (isPrefixOf, stripPrefix)
 import Numeric (readDec, readHex, readOct)
 import qualified Data.Text as T
 import System.Environment (getArgs)
@@ -13,13 +13,13 @@ import Ulqasm.Link
 import Ulqasm.Target (oisc32Target)
 
 data Opts = Opts
-  { optOutput   :: FilePath
-  , optTextBase :: Int
-  , optInputs   :: [FilePath]
+  { optOutput       :: FilePath
+  , optSectionBases :: [(T.Text, Int)]  -- section name → base address
+  , optInputs       :: [FilePath]
   }
 
 defaultOpts :: Opts
-defaultOpts = Opts "a.out" 0 []
+defaultOpts = Opts "a.out" [("text", 0)] []
 
 main :: IO ()
 main = do
@@ -40,22 +40,37 @@ parseArgs (a:as) opts = case a of
     []       -> Left "-o requires an argument"
   _ | Just val <- stripPrefix "--text=" a ->
         case parseAddr val of
-          Just n  -> parseArgs as opts{optTextBase = n}
+          Just n  -> parseArgs as opts{optSectionBases = setBase "text" n (optSectionBases opts)}
           Nothing -> Left ("invalid address: " ++ val)
+    | "--" `isPrefixOf` a ->
+        let rest             = drop 2 a
+            (secName, eqVal) = break (== '=') rest
+        in if null eqVal || null secName
+           then Left ("unknown flag: " ++ a)
+           else case parseAddr (tail eqVal) of
+                  Just n  -> parseArgs as opts{optSectionBases = setBase (T.pack secName) n (optSectionBases opts)}
+                  Nothing -> Left ("invalid address for --" ++ secName ++ "=: " ++ tail eqVal)
     | otherwise ->
         parseArgs as opts{optInputs = optInputs opts ++ [a]}
 
+-- Replace or add a section base entry (last --NAME= wins).
+setBase :: T.Text -> Int -> [(T.Text, Int)] -> [(T.Text, Int)]
+setBase nm n bases = filter ((/= nm) . fst) bases ++ [(nm, n)]
+
+-- Parse an address: 0xHEX, 0XHEX, 0oOCT, 0OOCT, or decimal.
+-- Bare leading zero is NOT octal (unlike C) — use 0o prefix for octal.
 parseAddr :: String -> Maybe Int
 parseAddr s = case s of
   '0':'x':h -> rd readHex h
+  '0':'X':h -> rd readHex h
   '0':'o':h -> rd readOct h
-  '0':h | not (null h) -> rd readOct h
-  _ -> rd readDec s
+  '0':'O':h -> rd readOct h
+  _         -> rd readDec s
   where rd f t = case f t of { [(n, "")] -> Just n; _ -> Nothing }
 
 run :: Opts -> IO ()
 run opts = do
-  let lopts = defaultLinkOptions{loSectionBases = [("text", optTextBase opts)]}
+  let lopts = defaultLinkOptions{loSectionBases = optSectionBases opts}
   result <- linkFiles oisc32Target lopts (optInputs opts)
   case result of
     Left err -> die (T.unpack (formatLinkError err))
