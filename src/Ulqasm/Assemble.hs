@@ -44,6 +44,8 @@ import Ulqasm.Assemble.Preprocess (
   substitute,
   tokenizeLine,
  )
+import Ulqasm.Assemble.Litpool (runLitpool)
+import Ulqasm.Assemble.Tokenize (splitTopComma)
 import Ulqasm.Assemble.Types
 import Ulqasm.Object
 import Ulqasm.Target (Target (..))
@@ -148,9 +150,7 @@ delta tgt mnem ops labels fp ln =
             _ -> Left $ AsmError fp ln "too many operands"
 
 splitComma :: Text -> [Text]
-splitComma t
-  | T.null (T.strip t) = []
-  | otherwise = map T.strip (T.splitOn "," t)
+splitComma = splitTopComma
 
 labelsFromStmts :: [Stmt] -> M.Map Text Int
 labelsFromStmts = foldl addLabels M.empty
@@ -179,7 +179,8 @@ linkageMapFromStmts = foldl apply M.empty
        in case T.toLower (T.strip (stMnem st)) of
             ".global" -> foldl (\m' n -> M.insert n LkGlobal m') m names
             ".globl"  -> foldl (\m' n -> M.insert n LkGlobal m') m names -- alias for .global
-            ".local" -> foldl (\m' n -> M.insert n LkLocal m') m names
+            ".local"  -> foldl (\m' n -> M.insert n LkLocal m') m names
+            ".weak"   -> foldl (\m' n -> M.insert n LkWeak m') m names
             _ -> m
 
 isLinkageDirective :: Text -> Bool
@@ -188,6 +189,7 @@ isLinkageDirective m =
     ".global" -> True
     ".globl"  -> True -- alias for .global
     ".local"  -> True
+    ".weak"   -> True
     _ -> False
 
 -- ---------------------------------------------------------------------------
@@ -246,6 +248,7 @@ encMnem tgt mnem _ops opsStr fp ln addr labels =
         ".global"  -> Right []
         ".globl"   -> Right []
         ".local"   -> Right []
+        ".weak"    -> Right []
         ".section" -> Right []
         _ ->
           case splitComma opsStr of
@@ -265,9 +268,7 @@ encMnem tgt mnem _ops opsStr fp ln addr labels =
             _         -> Left $ AsmError fp ln "too many operands"
 
 splitOps :: Text -> [Text]
-splitOps t
-  | T.null (T.strip t) = []
-  | otherwise = map T.strip (T.splitOn "," t)
+splitOps = splitTopComma
 
 encWord :: Target -> FilePath -> Int -> [Text] -> M.Map Text Int -> Either AsmError [Int]
 encWord tgt fp ln ops labels = do
@@ -396,6 +397,7 @@ emitStmt tgt st labels _ =
         ".global"  -> Right ([], 0)
         ".globl"   -> Right ([], 0)
         ".local"   -> Right ([], 0)
+        ".weak"    -> Right ([], 0)
         ".section" -> Right ([], 0)
         ".word"    -> encodeDotWord tgt (splitOps (stOps st)) fp ln labels'
         ".str"     -> do ws <- encStr fp ln (stOps st)
@@ -445,7 +447,11 @@ encodeDotWord tgt ops fp ln labels =
       ws <- encWord tgt fp ln ops labels
       Right (map RecWord ws, length ops)
   where
-    needsReloc v = isSimpleLabel v || T.any (== '$') v
+    needsReloc v =
+      isSimpleLabel v || T.any (== '$') v
+        || case parseSymPlusAddend (tWordMask tgt) v fp ln of
+             Right (Just _) -> True
+             _              -> False
     oneWord raw =
       let v = T.strip raw
        in if isSimpleLabel v
@@ -454,9 +460,41 @@ encodeDotWord tgt ops fp ln labels =
                    then do
                      w <- evalExpr (tWordMask tgt) v labels fp ln
                      Right [RecWord (w .&. tWordMask tgt), RecReloc RkWordSelf "" 0]
-                   else do
-                     w <- evalExpr (tWordMask tgt) v labels fp ln
-                     Right [RecWord (w .&. tWordMask tgt)]
+                   else case parseSymPlusAddend (tWordMask tgt) v fp ln of
+                     Right (Just (sym, addend)) ->
+                       Right [RecWord 0, RecReloc RkWord sym addend]
+                     _ -> do
+                       w <- evalExpr (tWordMask tgt) v labels fp ln
+                       Right [RecWord (w .&. tWordMask tgt)]
+
+-- | Recognize @symbol [+/- expr]@ in a @.word@ operand and return
+--   @(symbol, signed addend)@ so the emitter can write a relocation
+--   instead of trying to fold the symbol to a value at assemble time.
+parseSymPlusAddend
+  :: Int -> Text -> FilePath -> Int
+  -> Either AsmError (Maybe (Text, Int))
+parseSymPlusAddend wm raw fp ln =
+  let s = T.strip raw
+  in case T.uncons s of
+       Just (c, _) | isAlpha c || c == '_' -> do
+         let (sym, rest0) = T.span isLabelCont s
+             rest = T.strip rest0
+         if T.null rest
+           then Right (Just (sym, 0))
+           else case T.uncons rest of
+             Just (op, after) | op == '+' || op == '-' -> do
+               let addText = T.strip after
+               if T.null addText
+                 then Right Nothing
+                 else do
+                   v <- evalExpr wm addText M.empty fp ln
+                   let signed = if op == '+' then v else negate v
+                   Right (Just (sym, signed))
+             _ -> Right Nothing
+       _ -> Right Nothing
+  where
+    isAlpha c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+    isLabelCont c = isAlphaNum c || c == '_'
 
 -- ---------------------------------------------------------------------------
 -- Driver
@@ -495,7 +533,8 @@ preFrontend tgt src incDirs cliDefines = do
       let defines = M.union cliDefines definesFromFile
       slines2 <- filterConditionals (tWordMask tgt) slines1 defines
       let slines3 = substitute slines2 defines
-      (stmts0, labels) <- assignAddresses tgt slines3
+      slines4 <- runLitpool tgt slines3
+      (stmts0, labels) <- assignAddresses tgt slines4
       Right (stmts0, labels, flat)
 
 assemble :: Target -> Either Text FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError AsmResult)

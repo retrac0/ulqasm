@@ -118,6 +118,44 @@ recordsToItems src = go []
             Left (LinkUnsupported src "'reloc' record must follow a word record")
 
 ------------------------------------------------------------
+-- Literal pool dedup (in the @litpool@ section)
+------------------------------------------------------------
+
+-- | Name of the section the assembler emits literal-pool entries into.
+litpoolSectionName :: Text
+litpoolSectionName = "litpool"
+
+-- | Reserved prefix for pool-slot symbols. Pool entries are recognized as
+--   the run @ItemSym _ name LkWeak Nothing@ where @name@ starts with this
+--   prefix, followed by exactly one @ItemWord@, optionally followed by one
+--   @ItemReloc@.
+litpoolPrefix :: Text
+litpoolPrefix = "__lit_"
+
+-- | Drop duplicate pool entries by name. Walks items in object-traversal
+--   order; for each pool group (sym + word + optional reloc), keeps the
+--   first occurrence and drops any later group with the same symbol name.
+--   This matches the "first weak wins" rule used in 'buildSymbolEnv', so
+--   the surviving group's address is exactly the one in 'seGlobal'.
+gcLitpool :: [Item] -> [Item]
+gcLitpool = go S.empty
+  where
+    go _ [] = []
+    go seen (it : rest) = case poolGroup (it : rest) of
+      Just (name, group, after)
+        | S.member name seen -> go seen after
+        | otherwise          -> group ++ go (S.insert name seen) after
+      Nothing -> it : go seen rest
+
+    -- Try to peel off a pool entry starting at the head of the list.
+    poolGroup :: [Item] -> Maybe (Text, [Item], [Item])
+    poolGroup (s@(ItemSym _ name LkWeak Nothing) : w@(ItemWord _) : reloc@ItemReloc{} : xs)
+      | litpoolPrefix `T.isPrefixOf` name = Just (name, [s, w, reloc], xs)
+    poolGroup (s@(ItemSym _ name LkWeak Nothing) : w@(ItemWord _) : xs)
+      | litpoolPrefix `T.isPrefixOf` name = Just (name, [s, w], xs)
+    poolGroup _ = Nothing
+
+------------------------------------------------------------
 -- Top-level linking
 ------------------------------------------------------------
 
@@ -146,10 +184,14 @@ linkObjectFiles tgt opts inputs = do
         [ (nm, concatMap spItems (M.findWithDefault [] nm bySection))
         | nm <- secOrder
         ]
+      mergedGc =
+        [ (nm, if nm == litpoolSectionName then gcLitpool items else items)
+        | (nm, items) <- merged
+        ]
 
   let finalLayouts =
         [ (nm, layoutSection items, items)
-        | (nm, items) <- merged
+        | (nm, items) <- mergedGc
         ]
       symbols = collectPlacedSymbols bases finalLayouts
 

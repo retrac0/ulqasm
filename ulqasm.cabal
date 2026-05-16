@@ -17,6 +17,8 @@ library
     Ulqasm.Assemble.Types
     Ulqasm.Assemble.Expr
     Ulqasm.Assemble.Preprocess
+    Ulqasm.Assemble.Tokenize
+    Ulqasm.Assemble.Litpool
   hs-source-dirs:   src
   default-language: GHC2021
   ghc-options:      -Wall -Wcompat

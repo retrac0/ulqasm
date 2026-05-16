@@ -28,6 +28,7 @@ import System.Directory (doesPathExist, getCurrentDirectory)
 import System.FilePath (isAbsolute, normalise, takeDirectory, (</>))
 
 import Ulqasm.Assemble.Expr (evalExpr)
+import Ulqasm.Assemble.Tokenize (splitTopComma)
 import Ulqasm.Assemble.Types
 
 stripComment :: Text -> Text
@@ -295,9 +296,7 @@ expandMacros !c0 rlines macroTable expanding = go c0 rlines
                                           Right (comment : mid ++ rest, cnt3)
 
 splitArgs :: Text -> [Text]
-splitArgs ops
-  | T.null (T.strip ops) = []
-  | otherwise = map T.strip (T.splitOn "," ops)
+splitArgs = splitTopComma
 
 -- | Expand a macro body: first pass collects %gensym declarations and
 -- allocates unique names; second pass substitutes parameters and gensyms,
