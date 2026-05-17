@@ -642,7 +642,10 @@ Annotated demonstration programs live in [demos/](demos/), each one starting wit
 | [05_indirect.s](demos/05_indirect.s) | Pointer load and store via self-modifying code |
 | [06_stack.s](demos/06_stack.s) | Stack push/pop using `sp` plus indirection |
 | [07_rpn.s](demos/07_rpn.s) | A whitespace-tokenised RPN calculator on UART |
-| [08_stc.s](demos/08_stc.s) | Subroutine-threaded code: `call`/`wenter`/`wexit` plus a data stack |
+| [08_stc.s](demos/08_stc.s) | STC: `call`/`wenter`/`wexit`, generic `push`/`pop` with dstk |
+| [09_rpn_stc.s](demos/09_rpn_stc.s) | RPN calculator rewritten in STC style; inline literals |
+| [10_fib.s](demos/10_fib.s) | Recursive Fibonacci using the data stack as a save area |
+| [11_bubblesort.s](demos/11_bubblesort.s) | Bubble sort with pointer arithmetic (indirect load/store) |
 
 For the patterns these demos illustrate — and how to compose them into larger programs
 without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
@@ -655,10 +658,11 @@ is exactly one ulq instruction that performs a leaf call** to another word. Pare
 save their own return address to a software return stack on entry, restore it on exit,
 and the data stack carries argument and result values.
 
-**Memory layout:**
-- Data stack: reuses `sp` from core.s (top `0x7FF`, grows down).
-- Return stack: new cell `rsp` at address `0x25`, top `0xBFF` by default (override with
-  `%define RSTACK_TOP <addr>` before `%include "../lib/stc.s"`).
+**Memory layout** (two independent stacks, both configurable):
+- Data stack (`dstk`): pointer at address `0x25`, top `0xBFF` by default, grows downward into `0x800..0xBFF`.
+- Return stack (`rstk`): pointer at address `0x26`, top `0xFFF` by default, grows downward into `0xC00..0xFFF`.
+
+Override either default with `%define DSTACK_TOP`/`%define RSTACK_TOP` *before* `%include "../lib/stc.s"`.
 
 **Macros provided:**
 
@@ -667,10 +671,22 @@ and the data stack carries argument and result values.
 | `call target` | One-instruction leaf call. Sets `ra` to the address after the embedded data word; branches to `target`. | 4 words instr + 1 word data |
 | `wenter` | Word prologue: push current `ra` to the return stack. | 3 instructions |
 | `wexit` | Word epilogue: pop saved `ra`, self-modify-and-jump through it. | 5 instructions |
-| `dpush val` | Push `mem[val]` to the data stack. | 3 instructions |
-| `dpop dest` | Pop the data stack into `mem[dest]`. | 3 instructions |
-| `dpeek dest` | Copy the top of the data stack to `mem[dest]` without popping. | 4 instructions |
-| `dpushlit literal` | Push an immediate (constant or label address). The literal lives in the instruction stream; a jump skips over it. | 4 instructions + 1 word |
+| `leaf_return` | Leaf-word return: self-modify-and-jump through `ra` without touching rstk. | 2 instructions |
+
+**Stack operations** use core.s's generic macros with the stack pointer as first argument.
+No stack-specific wrappers exist; the stack name is just a cell holding the current top:
+
+```asm
+push dstk, acc          ; push mem[acc] onto the data stack
+pop  dstk, result       ; pop data stack into mem[result]
+peek dstk, tmp          ; copy top of data stack to mem[tmp], no pop
+push dstk, [42]         ; push the literal 42 (litpool cell, no inline jump needed)
+push rstk, ra           ; (done internally by wenter)
+pop  rstk, ra           ; (done internally by wexit)
+```
+
+Any named cell or litpool literal works as the value argument; any pointer cell works as
+the stack argument, so the same code pattern generalises to an arbitrary number of stacks.
 
 **Call/return contract:**
 
@@ -678,8 +694,11 @@ A `call` writes the address one past its embedded data word into `ra` and branch
 the target. A word that intends to make further calls must execute `wenter` *immediately*
 to spill `ra` to the return stack before subsequent calls clobber it; it must execute
 `wexit` as its last action to restore `ra` and jump back to the caller. Truly leaf words
-(no internal calls) may skip `wenter`/`wexit` and end with the bare 2-instruction return
-idiom from [demos/04_leafcall.s](demos/04_leafcall.s).
+(no internal calls) may use `leaf_return` instead.
+
+**Important:** any macro that internally calls a library subroutine (`mul`, `print`,
+`uart_put` via `putc`, …) overwrites `ra`. Words that use such macros are non-leaf and
+must use `wenter`/`wexit` even if they contain no explicit `call` instructions.
 
 **Example:**
 
@@ -689,35 +708,66 @@ idiom from [demos/04_leafcall.s](demos/04_leafcall.s).
 
 .org 0x38
 a:   .word 0
-b:   .word 0
 sum: .word 0
 
 .org 0x80
 main:
-    dpushlit 5
-    dpushlit 7
+    push dstk, [5]
+    push dstk, [7]
     call add_word
     call print_word
     halt
 
-add_word:                ; ( a b -- a+b )
-    wenter
-    dpop a
-    dpop b
-    add sum, a, b
-    dpush sum
-    wexit
+add_word:                ; ( a b -- a+b ), leaf
+    pop  dstk, a
+    pop  dstk, sum       ; borrow sum as b here
+    add  sum, a, sum
+    push dstk, sum
+    leaf_return
 
-print_word:              ; ( n -- )
+print_word:              ; ( n -- ), non-leaf: print clobbers ra
     wenter
-    dpop a
+    pop  dstk, a
     print a
     wexit
 
 %include "../lib/subs.s"
 ```
 
-See [demos/08_stc.s](demos/08_stc.s) for the runnable version.
+See [demos/08_stc.s](demos/08_stc.s) for the full runnable version.
+
+### 7.2 Pointer Arithmetic and Indirect Access
+
+ulq has no register-indirect addressing; every operand field is a fixed address baked
+into the instruction word. To read or write through a pointer (e.g. `arr[i]`), patch the
+relevant field of a *trampoline* instruction at runtime, then execute it. This is the
+same self-modification technique used by `push`/`pop` internally.
+
+**Indirect load** (`val = mem[ptr]`):
+```asm
+ld+1, ptr, zero     ; patch A field: mem[ld+1] = mem[ptr]
+ld: val, 0, zero    ; val = mem[patched address]
+```
+
+**Indirect store** (`mem[ptr] = val`):
+```asm
+st, ptr, zero       ; patch D field: mem[st] = mem[ptr]
+st: 0, val, zero    ; mem[patched address] = mem[val]
+```
+
+**Array element access** — compute the element address first, then patch:
+```asm
+; val_a = arr[j]
+add idx, [arr], j       ; idx = base_address_of_arr + value_of_j
+ld_j+1, idx, zero       ; patch A field with computed address
+ld_j: val_a, 0, zero    ; val_a = mem[arr + j]
+```
+
+`[arr]` is a litpool cell holding the *value* of the label `arr` (i.e. the base address).
+`j` is a cell whose *value* is the current index. `add` computes their sum into `idx`.
+
+See [demos/05_indirect.s](demos/05_indirect.s) for the basic idiom and
+[demos/11_bubblesort.s](demos/11_bubblesort.s) for a realistic application.
 
 ---
 

@@ -722,6 +722,14 @@ simTests =
       assertDemoIO "demos/07_rpn.s" 1000000 "11 12 * p\n" "132\n"
   , testCase "demo 08_stc: subroutine-threaded add and print" $
       assertDemoIO "demos/08_stc.s" 100000 "" "12\n"
+  , testCase "demo 09_rpn_stc: basic addition" $
+      assertDemoIO "demos/09_rpn_stc.s" 5000000 "5 7 + p\n" "12\n"
+  , testCase "demo 09_rpn_stc: compound expression" $
+      assertDemoIO "demos/09_rpn_stc.s" 5000000 "3 4 + 2 * p\n" "14\n"
+  , testCase "demo 10_fib: fib(10) = 55" $
+      assertDemoIO "demos/10_fib.s" 10000000 "" "55\n"
+  , testCase "demo 11_bubblesort: sorts [5,3,8,1,9] ascending" $
+      assertDemoIO "demos/11_bubblesort.s" 5000000 "" "5\n3\n8\n1\n9\n1\n3\n5\n8\n9\n"
   ]
 
 -- ---------------------------------------------------------------------------

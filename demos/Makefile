@@ -41,6 +41,9 @@ $(BUILD)/09_rpn_stc.bin: 09_rpn_stc.s $(LIB_ALL) | $(BUILD)
 $(BUILD)/10_fib.bin: 10_fib.s $(LIB_ALL) | $(BUILD)
 	$(ULQAS) 10_fib.s -o $@
 
+$(BUILD)/11_bubblesort.bin: 11_bubblesort.s $(LIB_ALL) | $(BUILD)
+	$(ULQAS) 11_bubblesort.s -o $@
+
 $(BUILD):
 	mkdir -p $(BUILD)
 

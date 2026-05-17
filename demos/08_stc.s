@@ -1,9 +1,8 @@
 ; 08_stc.s -- minimal subroutine-threaded-code demo
 ;
 ; Computes 5 + 7 using stack-oriented words and prints the result (12).
-; Demonstrates the stc.s layer: dpushlit, call, wenter/wexit, leaf_return,
-; and interop with core.s's `push`, `pop`, `add`, and `print` macros.
-; The data stack reuses `sp` from core.s.
+; Demonstrates the stc.s layer: call, wenter/wexit, leaf_return, and
+; core.s's generic push/pop with the dstk pointer and litpool literals.
 
 %include "../lib/core.s"
 %include "../lib/stc.s"

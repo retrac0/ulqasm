@@ -22,7 +22,7 @@ result: .word 0
 
 .org 0x80
 main:
-    push_lit dstk, 10
+    push dstk, [10]
     call fib
     call print_word
     halt

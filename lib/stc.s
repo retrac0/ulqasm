@@ -10,15 +10,19 @@
 ;   wenter             ; word prologue: push ra onto the return stack
 ;   wexit              ; word epilogue: pop ra, jump through it
 ;   leaf_return        ; bare ra-jump return for leaf words
-;   dpushlit literal   ; push an immediate (constant or label address) to dstk
 ;
-; Two independent stacks are provided, each with its own pointer cell. Use
-; core.s's generic `push` / `pop` / `peek` macros to operate on them:
+; Two independent stacks are provided, each with its own pointer cell. All
+; stack operations use core.s's generic macros with the stack as first arg:
 ;
-;   push dstk, val     ; push value at cell `val` onto the data stack
-;   pop  dstk, dest    ; pop top of data stack into cell `dest`
-;   peek dstk, dest    ; copy top of data stack to `dest` (non-destructive)
+;   push stk, val      ; push value at cell `val` onto stack `stk`
+;   pop  stk, dest     ; pop top of stack `stk` into cell `dest`
+;   peek stk, dest     ; copy top of `stk` to `dest` (non-destructive)
+;   push stk, [lit]    ; push an immediate constant or label address
 ;
+; Examples using the two provided stacks:
+;   push dstk, acc     ; data stack push
+;   pop  dstk, result  ; data stack pop
+;   push dstk, [42]    ; push literal 42 onto data stack
 ;   push rstk, ra      ; (used internally by `wenter`)
 ;   pop  rstk, ra      ; (used internally by `wexit`)
 ;
@@ -73,17 +77,3 @@ ret_jmp:
     leaf_return
 %endm
 
-; --- data-stack literals --------------------------------------------------
-
-; push_lit pushes an immediate value (constant or label address) onto any stack.
-; The literal sits inline in the instruction stream; an unconditional jump
-; skips over it.
-;   push stk, lit      (3 instrs = 12 words)
-;   jmp $+5            (4 words; targets one past the .word)
-;   lit: .word X       (1 word)
-%macro push_lit stk, literal
-    %gensym lit
-    push stk, lit
-    zero, zero, zero, $+5
-lit: .word literal
-%endm

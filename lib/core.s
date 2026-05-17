@@ -27,7 +27,7 @@ tmp1:   .word 0
 tmp2:   .word 0
 ra:     .word 0
 sp:     .word 0x7FF
-lib_ascii_0:    .word 48
+lib_ascii_0:    .word '0'
 lib_ascii_space:.word 32
 lib_ascii_lf:   .word 10
 lib_const_10:   .word 10
