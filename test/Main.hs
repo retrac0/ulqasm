@@ -149,6 +149,7 @@ main =
       "ulqasm"
       [ testGroup "errors"     errorTests
       , testGroup "words"      wordTests
+      , testGroup "charlit"    charLitTests
       , testGroup "binary"     binaryTests
       , testGroup "objects"    objectTests
       , testGroup "preprocess" preprocessTests
@@ -279,6 +280,44 @@ wordTests =
   , testCase "$ in instruction operand evaluates to instruction addr" $
       -- at addr 0, instruction is [0, 1, 2, $+8] = [0, 1, 2, 8]
       assertWords "0, 1, 2, $+8" [0, 1, 2, 8]
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Character literal tests
+-- ---------------------------------------------------------------------------
+
+charLitTests :: [TestTree]
+charLitTests =
+  [ testCase "printable ASCII char" $
+      assertWords ".word 'A'" [65]
+  , testCase "space char" $
+      assertWords ".word ' '" [32]
+  , testCase "digit char '0'" $
+      assertWords ".word '0'" [48]
+  , testCase "newline escape \\n" $
+      assertWords ".word '\\n'" [10]
+  , testCase "tab escape \\t" $
+      assertWords ".word '\\t'" [9]
+  , testCase "null escape \\0" $
+      assertWords ".word '\\0'" [0]
+  , testCase "backslash escape \\\\" $
+      assertWords ".word '\\\\'" [92]
+  , testCase "single-quote escape \\'" $
+      assertWords ".word '\\''" [39]
+  , testCase "char literal in arithmetic expression" $
+      assertWords ".word 'a' + 1" [98]
+  , testCase "char literal inside [...] bracket" $
+      assertWords "0, ['+'], 0" [0, 4, 0, 4, 43]
+  , testCase "error: bare opening quote" $
+      assertErr ".word '" "in ''': unterminated character literal"
+  , testCase "error: missing closing quote" $
+      assertErr ".word 'a" "in ''a': expected closing ' in character literal"
+  , testCase "error: unterminated escape sequence" $
+      assertErr ".word '\\" "in ''\\': unterminated escape in character literal"
+  , testCase "error: unknown escape code" $
+      assertErr ".word '\\q'" "in ''\\q'': unknown escape '\\q' in character literal"
+  , testCase "error: multi-char literal" $
+      assertErr ".word 'ab'" "in ''ab'': expected closing ' in character literal"
   ]
 
 -- ---------------------------------------------------------------------------
