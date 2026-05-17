@@ -8,6 +8,8 @@ module Ulqasm.Assemble.Litpool (
   litpoolSectionName,
   litpoolPrefix,
   isLitpoolName,
+  LitKey (..),
+  litName,
 ) where
 
 import Control.Monad (foldM, when)
@@ -94,14 +96,18 @@ showHex n0 = go [] (absInt n0)
 -- | Substitute every @[expr]@ operand in @slines@ with a reference to its
 --   pool slot, and append synthetic source lines that define the pool.
 --   Rejects user labels that begin with the reserved @__lit_@ prefix.
-runLitpool :: Target -> [SourceLine] -> Either AsmError [SourceLine]
+--   Returns the rewritten source lines and the ordered pool entries (by
+--   first-reference order), so callers (e.g. the @--dump-litpool@ flag) can
+--   recover the human-readable key for each @__lit_*@ symbol.
+runLitpool :: Target -> [SourceLine] -> Either AsmError ([SourceLine], [(Text, LitKey)])
 runLitpool tgt slines = do
   rejectReservedLabels slines
   (rev, st) <- foldM (processLine tgt) ([], initialState) slines
   let subbed = reverse rev
       pool = reverse (lsOrder st)
       synth = buildSynthLines pool
-  Right (subbed ++ synth)
+      poolNames = [(name, key) | (key, name) <- pool]
+  Right (subbed ++ synth, poolNames)
 
 rejectReservedLabels :: [SourceLine] -> Either AsmError ()
 rejectReservedLabels = go

@@ -10,6 +10,7 @@ module Ulqasm.Assemble (
   binaryBytes,
   writeBinary,
   ListingEntry (..),
+  LitKey (..),
   module Ulqasm.Assemble.Types,
 ) where
 
@@ -44,7 +45,7 @@ import Ulqasm.Assemble.Preprocess (
   substitute,
   tokenizeLine,
  )
-import Ulqasm.Assemble.Litpool (runLitpool)
+import Ulqasm.Assemble.Litpool (LitKey (..), runLitpool)
 import Ulqasm.Assemble.Tokenize (splitTopComma)
 import Ulqasm.Assemble.Types
 import Ulqasm.Object
@@ -200,6 +201,7 @@ data ListingEntry = ListingEntry
   { leSourceIx :: !Int
   , leAddr :: !Int
   , leWord :: !Int
+  , leSection :: !Text
   }
 
 encodeProgram :: Target -> [Stmt] -> M.Map Text Int -> Either AsmError ([Int], [ListingEntry])
@@ -215,9 +217,10 @@ encodeProgram tgt stmts labels = go IM.empty [] stmts
     go im es (stmt : rest) = do
       ws <- encodeStmt tgt stmt labels
       let addr = stAddr stmt
+          sec = stSection stmt
           wsM = zip [0 ..] ws
           im' = foldl (\m (i, w) -> IM.insert (addr + i) (w .&. wm) m) im wsM
-          es' = es ++ [ListingEntry (stSourceIx stmt) (addr + i) (w .&. wm) | (i, w) <- wsM]
+          es' = es ++ [ListingEntry (stSourceIx stmt) (addr + i) (w .&. wm) sec | (i, w) <- wsM]
       go im' es' rest
 
 encodeStmt :: Target -> Stmt -> M.Map Text Int -> Either AsmError [Int]
@@ -505,6 +508,10 @@ data AsmResult = AsmResult
   , arFlatLines :: [RawLine]
   , arListing :: [ListingEntry]
   , arLabels :: M.Map Text Int
+  , arLitpool :: [(Text, LitKey)]
+    -- ^ Litpool entries (name, key) in first-reference order.
+  , arSections :: [(Text, Int, Int)]
+    -- ^ (section name, base address, size in words) derived from listing.
   }
 
 preFrontend
@@ -512,7 +519,7 @@ preFrontend
   -> Either Text FilePath
   -> [FilePath]
   -> M.Map Text Text
-  -> IO (Either AsmError ([Stmt], M.Map Text Int, [RawLine]))
+  -> IO (Either AsmError ([Stmt], M.Map Text Int, [RawLine], [(Text, LitKey)]))
 preFrontend tgt src incDirs cliDefines = do
   (source, mPath, seen) <- case src of
     Left text -> return (text, Nothing, Set.empty)
@@ -533,25 +540,47 @@ preFrontend tgt src incDirs cliDefines = do
       let defines = M.union cliDefines definesFromFile
       slines2 <- filterConditionals (tWordMask tgt) slines1 defines
       let slines3 = substitute slines2 defines
-      slines4 <- runLitpool tgt slines3
+      (slines4, litpool) <- runLitpool tgt slines3
       (stmts0, labels) <- assignAddresses tgt slines4
-      Right (stmts0, labels, flat)
+      Right (stmts0, labels, flat, litpool)
 
 assemble :: Target -> Either Text FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError AsmResult)
 assemble tgt src incDirs cliDefines = do
   e <- preFrontend tgt src incDirs cliDefines
   case e of
     Left err -> return (Left err)
-    Right (stmts, labels, flat) -> return $ do
+    Right (stmts, labels, flat, litpool) -> return $ do
       (words1, listing) <- encodeProgram tgt stmts labels
-      Right $ AsmResult words1 flat listing labels
+      let sections = sectionsFromListing listing
+      Right $ AsmResult words1 flat listing labels litpool sections
+
+-- | Compute (name, base, size) for each section from listing entries.
+--   Base is the minimum address; size is (maxAddr + 1 - base) within the
+--   section. Sections are returned in first-appearance order.
+sectionsFromListing :: [ListingEntry] -> [(Text, Int, Int)]
+sectionsFromListing entries =
+  let order = collectOrder [] entries
+      bySec = foldr addOne M.empty entries
+      addOne le m =
+        let a = leAddr le
+        in M.insertWith combine (leSection le) (a, a) m
+      combine (lo, hi) (lo', hi') = (min lo lo', max hi hi')
+  in [ (nm, base, hi - base + 1)
+     | nm <- order
+     , Just (base, hi) <- [M.lookup nm bySec]
+     ]
+  where
+    collectOrder acc [] = reverse acc
+    collectOrder acc (le : rest)
+      | leSection le `elem` acc = collectOrder acc rest
+      | otherwise = collectOrder (leSection le : acc) rest
 
 assembleToObject :: Target -> Either Text FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError ObjectFile)
 assembleToObject tgt src incDirs cliDefines = do
   e <- preFrontend tgt src incDirs cliDefines
   case e of
     Left err -> return (Left err)
-    Right (stmts, _, flat) -> return (encodeToObject tgt stmts flat)
+    Right (stmts, _, flat, _) -> return (encodeToObject tgt stmts flat)
 
 assembleFile :: Target -> FilePath -> [FilePath] -> M.Map Text Text -> IO (Either AsmError AsmResult)
 assembleFile tgt path = assemble tgt (Right path)
@@ -569,7 +598,7 @@ formatListing :: [RawLine] -> [ListingEntry] -> IO Text
 formatListing flatLines entries = do
   cwd <- getCurrentDirectory
   let byLoc = foldr addEntry M.empty entries
-      addEntry (ListingEntry lix addr w) m =
+      addEntry (ListingEntry lix addr w _) m =
         M.insertWith (++) lix [(addr, w)] m
       fmtOct4 n =
         let s = showIntAtBase 8 intToDigit n ""

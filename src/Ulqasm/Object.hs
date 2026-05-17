@@ -112,7 +112,10 @@ renderRec (RecZero n)            = "zero " <> tshow n
 renderRec (RecSym nm lk Nothing) = "sym " <> nm <> " " <> renderLinkage lk
 renderRec (RecSym nm lk (Just o))= "sym " <> nm <> " " <> renderLinkage lk <> " " <> tshow o
 renderRec (RecLoc fp ln)         = "loc " <> quoteString fp <> " " <> tshow ln
-renderRec (RecReloc kind sym ad) = "reloc " <> renderRelocKind kind <> " " <> sym <> renderAddend ad
+renderRec (RecReloc kind sym ad) =
+  "reloc " <> renderRelocKind kind
+    <> (if T.null sym then "" else " " <> sym)
+    <> renderAddend ad
 
 renderLinkage :: Linkage -> Text
 renderLinkage LkLocal  = "local"
@@ -306,11 +309,17 @@ parseLoc fp ln raw =
 parseReloc :: FilePath -> Int -> Text -> Either ObjParseError SecRecord
 parseReloc fp ln raw =
   case T.words (T.strip raw) of
+    [kindTok] -> do
+      kind <- parseRelocKind fp ln kindTok
+      case kind of
+        RkWordSelf -> Right (RecReloc kind "" 0)
+        _          -> Left $ ObjParseError fp ln $
+          "reloc '" <> kindTok <> "' requires a symbol"
     (kindTok : sym : addTail) -> do
       kind   <- parseRelocKind fp ln kindTok
       addend <- parseAddendTail fp ln addTail
       Right (RecReloc kind sym addend)
-    _ -> Left $ ObjParseError fp ln "expected 'reloc <kind> <symbol> [<addend>]'"
+    _ -> Left $ ObjParseError fp ln "expected 'reloc <kind> [<symbol>] [<addend>]'"
 
 parseAddendTail :: FilePath -> Int -> [Text] -> Either ObjParseError Int
 parseAddendTail _ _ []  = Right 0

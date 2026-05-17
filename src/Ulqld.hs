@@ -4,22 +4,26 @@ module Main where
 import Data.List (isPrefixOf, stripPrefix)
 import Numeric (readDec, readHex, readOct)
 import qualified Data.Text as T
+import qualified Data.Text.IO as TIO
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
 import System.IO (hPutStrLn, stderr)
 
 import Ulqasm.Assemble (writeBinary)
 import Ulqasm.Link
+import Ulqasm.Listing (renderLinkMap, renderLitpoolFromLink)
 import Ulqasm.Target (oisc32Target)
 
 data Opts = Opts
   { optOutput       :: FilePath
   , optSectionBases :: [(T.Text, Int)]  -- section name → base address
   , optInputs       :: [FilePath]
+  , optList         :: Bool
+  , optDumpLitpool  :: Bool
   }
 
 defaultOpts :: Opts
-defaultOpts = Opts "a.out" [("text", 0)] []
+defaultOpts = Opts "a.out" [("text", 0)] [] False False
 
 main :: IO ()
 main = do
@@ -38,6 +42,9 @@ parseArgs (a:as) opts = case a of
   "-o" -> case as of
     (o:rest) -> parseArgs rest opts{optOutput = o}
     []       -> Left "-o requires an argument"
+  "--list"         -> parseArgs as opts{optList = True}
+  "--map"          -> parseArgs as opts{optList = True}  -- alias
+  "--dump-litpool" -> parseArgs as opts{optDumpLitpool = True}
   _ | Just val <- stripPrefix "--text=" a ->
         case parseAddr val of
           Just n  -> parseArgs as opts{optSectionBases = setBase "text" n (optSectionBases opts)}
@@ -74,4 +81,11 @@ run opts = do
   result <- linkFiles oisc32Target lopts (optInputs opts)
   case result of
     Left err -> die (T.unpack (formatLinkError err))
-    Right lr -> writeBinary oisc32Target (optOutput opts) (lrWords lr)
+    Right lr -> do
+      writeBinary oisc32Target (optOutput opts) (lrWords lr)
+      when (optList opts)        $ TIO.putStr (renderLinkMap lr)
+      when (optDumpLitpool opts) $ TIO.putStr (renderLitpoolFromLink lr)
+
+when :: Monad m => Bool -> m () -> m ()
+when True  m = m
+when False _ = return ()

@@ -55,6 +55,10 @@ data LinkResult = LinkResult
   , lrSymbols :: ![PlacedSymbol]
   , lrSections :: ![PlacedSection]
   , lrInputs :: ![FilePath]
+  , lrTotalWords :: !Int
+    -- ^ Total image size in words (length of lrWords).
+  , lrLitpool :: ![(Text, Int, Int)]
+    -- ^ Post-dedup litpool entries: (symbol name, final address, word value).
   } deriving (Show)
 
 data LinkError
@@ -214,14 +218,51 @@ linkObjectFiles tgt opts inputs = do
             let zeros = replicate (maxAddr + 1) 0
              in foldl (\xs (a, w) -> setAt xs a (w .&. wm)) zeros flatPairs
 
+  let totalWords = length img
+      litpool = extractLitpool (tWordMask tgt) finalLayouts symEnv placedSections
   Right $ LinkResult
     { lrWords = img
     , lrSymbols = symbols
     , lrSections = placedSections
     , lrInputs = map fst inputs
+    , lrTotalWords = totalWords
+    , lrLitpool = litpool
     }
-  where
-    wm = tWordMask tgt
+
+-- | Walk the litpool section in the linked layout and return
+--   (name, final-address, word-value) triples for the surviving entries.
+extractLitpool
+  :: Int
+  -> [(Text, Layout, [Item])]
+  -> SymbolEnv
+  -> [PlacedSection]
+  -> [(Text, Int, Int)]
+extractLitpool wm finalLayouts symEnv placedSections =
+  case lookup litpoolSectionName [(plSecName p, plSecBase p) | p <- placedSections] of
+    Nothing -> []
+    Just base -> case lookup litpoolSectionName
+                       [(nm, (layout, items)) | (nm, layout, items) <- finalLayouts] of
+      Nothing -> []
+      Just (layout, items) -> go items (lyOffsets layout)
+      where
+        go (ItemSym _ name LkWeak Nothing : ItemWord _placeholder : ItemReloc _ RkWord _ symName addend : rest) (_ : oWord : _ : os)
+          | litpoolPrefix `T.isPrefixOf` name =
+              let resolved = case M.lookup symName (seGlobal symEnv) of
+                               Just a -> (a + addend) .&. wm
+                               Nothing -> 0
+                  addr = base + oWord
+              in (name, addr, resolved) : go rest os
+        go (ItemSym _ name LkWeak Nothing : ItemWord placeholder : ItemReloc _ RkWordSelf _ _ addend : rest) (_ : oWord : _ : os)
+          | litpoolPrefix `T.isPrefixOf` name =
+              let addr = base + oWord
+                  resolved = (placeholder + base + addend) .&. wm
+              in (name, addr, resolved) : go rest os
+        go (ItemSym _ name LkWeak Nothing : ItemWord w : rest) (_ : oWord : os)
+          | litpoolPrefix `T.isPrefixOf` name =
+              let addr = base + oWord
+              in (name, addr, w .&. wm) : go rest os
+        go (_ : rest) (_ : os) = go rest os
+        go _ _ = []
 
 ------------------------------------------------------------
 -- Section placement

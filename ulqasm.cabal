@@ -12,6 +12,7 @@ library
     Ulqasm.Object
     Ulqasm.Link
     Ulqasm.Assemble
+    Ulqasm.Listing
     Ulqasm.Sim
   other-modules:
     Ulqasm.Assemble.Types
@@ -45,6 +46,19 @@ executable ulqas
 
 executable ulqld
   main-is:          Ulqld.hs
+  hs-source-dirs:   src
+  default-language: GHC2021
+  build-depends:
+    base >= 4.16 && < 5,
+    bytestring,
+    containers,
+    directory,
+    filepath,
+    text,
+    ulqasm
+
+executable ulqdump
+  main-is:          Ulqdump.hs
   hs-source-dirs:   src
   default-language: GHC2021
   build-depends:
