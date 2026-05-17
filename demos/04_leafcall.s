@@ -14,7 +14,7 @@
 %include "../lib/core.s"
 
 main:
-    x, neg_10, zero
+    x, [-10], zero
 
 callsite:
     ra, zero, call_neg, abs_func
@@ -22,7 +22,7 @@ callsite:
     halt
 
 abs_func:
-    bge x, sign_bit, do_neg
+    bge x, [0x80000000], do_neg
     jmp do_ret
 do_neg:
     neg x, x
@@ -33,5 +33,3 @@ ret_jmp:
 
 x:        .word 0
 call_neg: .word 0 - (callsite + 4)
-sign_bit: .word 0x80000000
-neg_10:   .word -10

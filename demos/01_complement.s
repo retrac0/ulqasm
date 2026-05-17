@@ -17,13 +17,13 @@
 %include "../lib/core.s"
 
 main:
-    value, init_42, zero
+    value, [42], zero
 
     neg negated, value
     mov copy, value
 
     jmp skip
-    trap, init_99, zero
+    trap, [99], zero
 skip:
     halt
 
@@ -31,5 +31,3 @@ value:   .word 0
 negated: .word 0
 copy:    .word 0
 trap:    .word 0
-init_42: .word 42
-init_99: .word 99

@@ -20,7 +20,7 @@
 %include "../lib/core.s"
 
 main:
-    stored, const_sentinel, zero
+    stored, [0xCAFE], zero
 
     deref_load+1, ptr, zero
 deref_load:
@@ -32,8 +32,7 @@ deref_store:
 
     halt
 
-loaded:         .word 0
-stored:         .word 0
-ptr:            .word target_in
-target_in:      .word 0xC0FFEE
-const_sentinel: .word 0xCAFE
+loaded:    .word 0
+stored:    .word 0
+ptr:       .word target_in
+target_in: .word 0xC0FFEE

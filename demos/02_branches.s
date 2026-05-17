@@ -12,8 +12,8 @@
 %include "../lib/core.s"
 
 main:
-    a, const_10, zero
-    b, const_20, zero
+    a, [10], zero
+    b, [20], zero
 
     ble a, b, t_bge
     jmp fail
@@ -39,17 +39,13 @@ t_neg:
     beq a, b, fail
     bne a, a, fail
 
-    status, const_1,  zero
+    status, [1],  zero
     halt
 
 fail:
-    status, const_99, zero
+    status, [99], zero
     halt
 
 a:        .word 0
 b:        .word 0
 status:   .word 0
-const_10: .word 10
-const_20: .word 20
-const_1:  .word 1
-const_99: .word 99

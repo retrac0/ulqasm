@@ -10,8 +10,8 @@
 %include "../lib/core.s"
 
 main:
-    a, const_6, zero
-    b, const_7, zero
+    a, [6], zero
+    b, [7], zero
 
     prod, zero, zero
 mul_loop:
@@ -22,29 +22,22 @@ mul_loop:
 mul_done:
 
     tens, zero, zero
-    ten, const_10, zero
 tens_loop:
-    blt prod, ten, tens_done
+    blt prod, [10], tens_done
     inc tens
-    sub prod, prod, ten
+    sub prod, prod, [10]
     jmp tens_loop
 tens_done:
 
-    add tens, tens, ascii_0
+    add tens, tens, ['0']
     UART, tens, zero
-    add prod, prod, ascii_0
+    add prod, prod, ['0']
     UART, prod, zero
-    UART, ascii_lf, zero
+    UART, ['\n'], zero
 
     halt
 
-a:        .word 0
-b:        .word 0
-prod:     .word 0
-tens:     .word 0
-ten:      .word 0
-const_6:  .word 6
-const_7:  .word 7
-const_10: .word 10
-ascii_0:  .word 48
-ascii_lf: .word 10
+a:    .word 0
+b:    .word 0
+prod: .word 0
+tens: .word 0

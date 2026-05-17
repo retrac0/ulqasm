@@ -14,20 +14,18 @@
 ; --- per-program data --------------------------------------------------
 
 .org 0x38
-ch:          .word 0
-acc:         .word 0
-isdig:       .word 0
-wlen:        .word 0
-wb0:         .word 0
-wb1:         .word 0
-wb2:         .word 0
-wb3:         .word 0
-op:          .word 0
-flag:        .word 0
-ftmp:        .word 0
-dig:         .word 0
-wi:          .word 0
-sym:         .word 0
+ch:    .word 0
+acc:   .word 0
+isdig: .word 0
+wlen:  .word 0
+wb0:   .word 0
+wb1:   .word 0
+wb2:   .word 0
+wb3:   .word 0
+op:    .word 0
+flag:  .word 0
+dig:   .word 0
+wi:    .word 0
 
 .org 0x80
 
@@ -41,11 +39,9 @@ mainloop:
     wenter
 ml_loop:
     call read_char            ; ch <- next byte; flag := 1 if EOF
-    ftmp, flag, zero
-    bne ftmp, zero, ml_eof
+    bne flag, zero, ml_eof
     call check_ws             ; flag := 1 if ch is whitespace
-    ftmp, flag, zero
-    bne ftmp, zero, ml_tok
+    bne flag, zero, ml_tok
     call buffer_char          ; append ch, inc wlen, fold digit into acc
     jmp ml_loop
 ml_tok:
@@ -87,8 +83,7 @@ buffer_char:
     bge wi, [4], bc_done      ; ignore overflow
     beq wi, zero, bc_st0
     beq wi, one, bc_st1
-    sym, [2], zero
-    beq wi, sym, bc_st2
+    beq wi, [2], bc_st2
     jmp bc_st3
 bc_st0:
     wb0, ch, zero
@@ -181,18 +176,12 @@ tp_op:
     wi, wlen, zero
     bne wi, one, tp_done        ; only single-char operators
     wi, wb0, zero
-    sym, ['+'], zero
-    beq wi, sym, tp_add
-    sym, ['-'], zero
-    beq wi, sym, tp_sub
-    sym, ['*'], zero
-    beq wi, sym, tp_mul
-    sym, ['d'], zero
-    beq wi, sym, tp_dup
-    sym, ['x'], zero
-    beq wi, sym, tp_drop
-    sym, ['p'], zero
-    beq wi, sym, tp_print
+    beq wi, ['+'], tp_add
+    beq wi, ['-'], tp_sub
+    beq wi, ['*'], tp_mul
+    beq wi, ['d'], tp_dup
+    beq wi, ['x'], tp_drop
+    beq wi, ['p'], tp_print
     jmp tp_done
 tp_add:
     call do_add

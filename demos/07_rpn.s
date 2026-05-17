@@ -9,20 +9,18 @@
 %include "../lib/core.s"
 
 .org 0x38
-wlen:           .word 0
-wb0:            .word 0
-wb1:            .word 0
-wb2:            .word 0
-wb3:            .word 0
-acc:            .word 0
-isdig:          .word 0
-pendhalt:       .word 0
-ch:             .word 0
-op:             .word 0
-dig:            .word 0
-ddig:           .word 0
-wi:             .word 0
-sym:            .word 0
+wlen:     .word 0
+wb0:      .word 0
+wb1:      .word 0
+wb2:      .word 0
+wb3:      .word 0
+acc:      .word 0
+isdig:    .word 0
+pendhalt: .word 0
+ch:       .word 0
+op:       .word 0
+dig:      .word 0
+wi:       .word 0
 
 .org 0x80
 main:
@@ -31,14 +29,13 @@ main:
 readl:
     uart_get ch
     beq ch, zero, eof
-    beq ch, lib_ascii_space, ws
-    beq ch, lib_ascii_lf, ws
+    beq ch, [' '], ws
+    beq ch, ['\n'], ws
     wi, wlen, zero
     bge wi, [4], readl
     beq wi, zero, stw0
     beq wi, one, stw1
-    sym, [2], zero
-    beq wi, sym, stw2
+    beq wi, [2], stw2
     jmp stw3
 stw0:
     wb0, ch, zero
@@ -53,16 +50,15 @@ stw3:
     wb3, ch, zero
 aftst:
     inc wlen
-    bge ch, lib_ascii_0, dighi
+    bge ch, ['0'], dighi
     jmp readl
 dighi:
     bgt ch, ['9'], readl
     isdig, one, zero
-    sub dig, ch, lib_ascii_0
-    ddig, dig, zero
+    sub dig, ch, ['0']
     acc, acc, zero
-    mul acc, acc, lib_const_10
-    add acc, acc, ddig
+    mul acc, acc, [10]
+    add acc, acc, dig
     jmp readl
 
 ws:
@@ -84,18 +80,12 @@ notdig:
     wi, wlen, zero
     bne wi, one, clrtok
     wi, wb0, zero
-    sym, ['+'], zero
-    beq wi, sym, doadd
-    sym, ['-'], zero
-    beq wi, sym, dosub
-    sym, ['*'], zero
-    beq wi, sym, domul
-    sym, ['d'], zero
-    beq wi, sym, dodup
-    sym, ['x'], zero
-    beq wi, sym, dodrop
-    sym, ['p'], zero
-    beq wi, sym, doprint
+    beq wi, ['+'], doadd
+    beq wi, ['-'], dosub
+    beq wi, ['*'], domul
+    beq wi, ['d'], dodup
+    beq wi, ['x'], dodrop
+    beq wi, ['p'], doprint
     jmp clrtok
 
 digpush:

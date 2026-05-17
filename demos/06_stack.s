@@ -20,19 +20,19 @@
 %include "../lib/core.s"
 
 main:
-    val, c11, zero
+    val, [0x11], zero
     push1, sp, zero
 push1:
     0, val, zero
     dec sp
 
-    val, c22, zero
+    val, [0x22], zero
     push2, sp, zero
 push2:
     0, val, zero
     dec sp
 
-    val, c33, zero
+    val, [0x33], zero
     push3, sp, zero
 push3:
     0, val, zero
@@ -59,6 +59,3 @@ val: .word 0
 top: .word 0
 mid: .word 0
 bot: .word 0
-c11: .word 0x11
-c22: .word 0x22
-c33: .word 0x33
