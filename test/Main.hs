@@ -123,6 +123,34 @@ assertFixtureIO path maxCycles expectedOutput = do
     Left e -> assertFailure (T.unpack (formatAsmError e))
     Right ar -> assertSimOnWords (arWords ar) maxCycles "" [] expectedOutput
 
+-- | Like assertFixtureIO but with piped UART input.
+assertFixtureIOInput :: FilePath -> Int -> String -> String -> Assertion
+assertFixtureIOInput path maxCycles input expectedOutput = do
+  r <- assembleFile oisc32Target path ["test/fixtures"] M.empty
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar -> assertSimOnWords (arWords ar) maxCycles input [] expectedOutput
+
+-- | Like assertDemoIO but only checks that the output STARTS WITH the
+-- expected prefix. Useful when the output trails off into values that
+-- vary at runtime (e.g. a register dump containing runtime-mutable cells).
+assertDemoIOPrefix :: FilePath -> Int -> String -> String -> Assertion
+assertDemoIOPrefix path maxCycles input expectedPrefix = do
+  r <- assembleFile oisc32Target path ["demos"] M.empty
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar -> case simulate maxCycles (arWords ar) input of
+      SimError msg -> assertFailure ("simulator error: " ++ msg)
+      SimMaxCycles {} -> assertFailure "simulator exceeded max cycles without halting"
+      SimOK { srOutput = out } ->
+        if expectedPrefix `isPrefixOfStr` out
+          then return ()
+          else assertFailure $
+            "expected prefix:\n" ++ show expectedPrefix ++
+            "\nactual output:\n" ++ show out
+  where
+    isPrefixOfStr p s = take (length p) s == p
+
 -- | Like assertSimMem but calls the external binary in ULQSIM env var.
 --   Skips silently if ULQSIM is not set.
 assertSimMemExt :: Text -> Int -> [(Int, Int)] -> Assertion
@@ -174,6 +202,7 @@ main =
       , testGroup "litpool"    litpoolTests
       , testGroup "sim"        simTests
       , testGroup "lib"        libTests
+      , testGroup "monitor"    monitorTests
       , testGroup "sim-ext"    simExtTests
       , testGroup "listing"    listingTests
       ]
@@ -771,6 +800,97 @@ libTests =
         "1\n0\n1\n4294967295\n"
   , testCase "demo 05_indirect: ld/st via pointer" $
       assertDemoIO "demos/05_indirect.s" 50000 "" ""
+  , testCase "puts: emits a strz string" $
+      assertFixtureIO "test/fixtures/t_puts.s" 50000
+        "hello world\n"
+  , testCase "hex: puthex32 and gethex_word round-trip" $
+      assertFixtureIO "test/fixtures/t_hex.s" 500000
+        "deadbeef\n00000000\nffffffff\n12345678\ndeadbeef\n"
+  , testCase "line: readline echoes captured line" $
+      assertFixtureIOInput "test/fixtures/t_line.s" 500000
+        "hello world\n"
+        "hello world\n"
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Interactive monitor tests (demos/12_monitor.s)
+-- ---------------------------------------------------------------------------
+
+monitorTests :: [TestTree]
+monitorTests =
+  [ testCase "monitor: quit immediately" $
+      assertDemoIO "demos/12_monitor.s" 200000
+        "q\n"
+        "ULQ monitor. ? for help.\n> "
+  , testCase "monitor: empty line reprompts" $
+      assertDemoIO "demos/12_monitor.s" 200000
+        "\nq\n"
+        "ULQ monitor. ? for help.\n> > "
+  , testCase "monitor: help" $
+      assertDemoIO "demos/12_monitor.s" 200000
+        "?\nq\n"
+        "ULQ monitor. ? for help.\n> commands: m d : w g f c s r ? h q (hex args; see source)\n> "
+  , testCase "monitor: unknown command" $
+      assertDemoIO "demos/12_monitor.s" 200000
+        "z\nq\n"
+        "ULQ monitor. ? for help.\n> ?\n> "
+  , testCase "monitor: load and dump one row" $
+      -- ASCII gutter shows the LOW byte of each word: 0xef '.' (>0x7e),
+      -- 0xbe '.' (>0x7e), 0x78 'x' (printable), 0x00 '.' (<0x20).
+      assertDemoIO "demos/12_monitor.s" 2000000
+        ":1000 deadbeef cafebabe 12345678 00000000\nm 1000 4\nq\n"
+        "ULQ monitor. ? for help.\n> > 00001000: deadbeef cafebabe 12345678 00000000  ..x.\n> "
+  , testCase "monitor: write single word" $
+      -- 0xabcd1234 low byte = 0x34 '4'; the three pad cells are zero ('.').
+      -- Layout: 8-hex + 1 space, repeated 4 times = 36 cols; pads are
+      -- 9 blanks each, so 1 real + 3 pads gives 9 + 27 = 36 chars after
+      -- the address. Then a gutter space + 4 ASCII bytes.
+      assertDemoIO "demos/12_monitor.s" 2000000
+        "w 2000 abcd1234\nm 2000 1\nq\n"
+        "ULQ monitor. ? for help.\n> > 00002000: abcd1234                             4...\n> "
+  , testCase "monitor: fill" $
+      assertDemoIO "demos/12_monitor.s" 2000000
+        "f 3000 4 41\nm 3000 4\nq\n"
+        "ULQ monitor. ? for help.\n> > 00003000: 00000041 00000041 00000041 00000041  AAAA\n> "
+  , testCase "monitor: copy" $
+      assertDemoIO "demos/12_monitor.s" 2000000
+        ":4000 11 22 33 44\nc 4000 5000 4\nm 5000 4\nq\n"
+        "ULQ monitor. ? for help.\n> > > 00005000: 00000011 00000022 00000033 00000044  .\"3D\n> "
+  , testCase "monitor: xor sum" $
+      -- 0xff ^ 0x0f ^ 0xf0 = 0.
+      assertDemoIO "demos/12_monitor.s" 2000000
+        ":6000 ff 0f f0\ns 6000 3\nq\n"
+        "ULQ monitor. ? for help.\n> > 00000000\n> "
+  , testCase "monitor: regs (stable cells)" $
+      -- Only check the constant cells. Later entries (ra, pchr, pptr, hxv,
+      -- linelen, linepos) hold whatever the dispatcher last left there.
+      assertDemoIOPrefix "demos/12_monitor.s" 3000000
+        "r\nq\n"
+        "ULQ monitor. ? for help.\n> zero=00000000\nneg1=ffffffff\none=00000001\n"
+  , testCase "monitor: go calls and returns via retl" $
+      -- Load a one-instruction routine at 0x7000 that simply does `retl`.
+      -- retl expands to two words: [ret_jmp+3, ra, zero, ret_jmp] and
+      -- [zero, zero, zero, 0]. Hand-assembled with ret_jmp at 0x7004:
+      --   word 0: 0x7007  (= ret_jmp+3, patch the N field of next instr)
+      --   word 1: 0x08    (= ra)
+      --   word 2: 0x00    (= zero)
+      --   word 3: 0x7004  (= ret_jmp; branch target after the patch)
+      --   word 4: 0x00    (zero, zero, zero, 0 — N gets patched)
+      --   word 5: 0x00
+      --   word 6: 0x00
+      --   word 7: 0x00
+      assertDemoIO "demos/12_monitor.s" 3000000
+        ":7000 7007 8 0 7004 0 0 0 0\ng 7000\nq\n"
+        "ULQ monitor. ? for help.\n> > > "
+  , testCase "monitor: disassemble a halt" $
+      assertDemoIO "demos/12_monitor.s" 2000000
+        ":8000 ffffffff 0 0 0\nd 8000 4\nq\n"
+        "ULQ monitor. ? for help.\n> > 00008000:  ffffffff             00000000 (zero    ) 00000000 (zero    ) 00000000 (zero    )\n> "
+  , testCase "monitor: disassemble inc/dec/jmp" $
+      -- tmp1 = 0x6, neg1 = 0x4, one = 0x5; * marks N == pc+4 (fall-through).
+      assertDemoIO "demos/12_monitor.s" 2000000
+        ":9000 6 6 4 9004\n:9004 6 6 5 9008\n:9008 0 0 0 8000\nd 9000 c\nq\n"
+        "ULQ monitor. ? for help.\n> > > > 00009000:  00000006 (tmp1    ) 00000006 (tmp1    ) 00000004 (neg1    )*00009004            \n00009004:  00000006 (tmp1    ) 00000006 (tmp1    ) 00000005 (one     )*00009008            \n00009008:  00000000 (zero    ) 00000000 (zero    ) 00000000 (zero    ) 00008000            \n> "
   ]
 
 -- ---------------------------------------------------------------------------

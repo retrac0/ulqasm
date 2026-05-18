@@ -12,7 +12,7 @@
 //
 // Usage: sim <binary.bin> [--maxcycles N] [--dump] [--trace] [--trace-limit N]
 //
-// Build: rustc sim.rs -o sim
+// Build: make -C sim   (rustc -C opt-level=3 sim.rs -o sim)
 
 use std::collections::HashMap;
 use std::env;

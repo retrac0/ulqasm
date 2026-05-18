@@ -550,7 +550,7 @@ ret:
     ra, zero, $+4, itoa
     .word 0 - (ret1)
 ret1:
-    ra, zero, $+4, puts
+    ra, zero, $+4, putdigs
     .word 0 - (ret)
 ret:
 %endm

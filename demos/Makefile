@@ -22,7 +22,7 @@ LIB_CORE := ../lib/core.s
 LIB_STC  := ../lib/core.s ../lib/stc.s
 LIB_ALL  := $(wildcard ../lib/*.s)
 
-.PHONY: all run tools clean help $(NAMES)
+.PHONY: all run run_rpn run_rpn_stc run_monitor tools clean help $(NAMES)
 
 all: $(BINS)
 
@@ -44,6 +44,9 @@ $(BUILD)/10_fib.bin: 10_fib.s $(LIB_ALL) | $(BUILD)
 $(BUILD)/11_bubblesort.bin: 11_bubblesort.s $(LIB_ALL) | $(BUILD)
 	$(ULQAS) 11_bubblesort.s -o $@
 
+$(BUILD)/12_monitor.bin: 12_monitor.s $(LIB_ALL) | $(BUILD)
+	$(ULQAS) 12_monitor.s -o $@
+
 $(BUILD):
 	mkdir -p $(BUILD)
 
@@ -58,14 +61,23 @@ run: $(BINS)
 	    echo; \
 	done
 
+run_rpn: $(BUILD)/07_rpn.bin
+	$(SIM) $(BUILD)/07_rpn.bin
+
+run_rpn_stc: $(BUILD)/09_rpn_stc.bin
+	$(SIM) $(BUILD)/09_rpn_stc.bin
+
+run_monitor: $(BUILD)/12_monitor.bin
+	$(SIM) $(BUILD)/12_monitor.bin
+
 tools:
 	cd .. && cabal build ulqas
-	cd ../sim && rustc sim.rs -o sim
+	$(MAKE) -C ../sim
 
 clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, <demo-name>, tools, clean"
+	@echo "Targets: all (default), run, run_rpn, run_rpn_stc, run_monitor, <demo-name>, tools, clean"
 	@echo "Demos:   $(NAMES)"
 	@echo "Debug:   SIM='$(SIM) --trace --trace-limit 200' make 07_rpn"

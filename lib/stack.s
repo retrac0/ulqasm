@@ -20,26 +20,27 @@
 ; below; other code can use them with `sp` (defined in core.s) or any
 ; user-defined pointer cell.
 ;
-; Default stack regions (override with %define before %include "lib/stack.s"):
-;   dstk: top 0xBFF, grows downward into 0x800..0xBFF
-;   rstk: top 0xFFF, grows downward into 0xC00..0xFFF
+; Default stack regions (override DSTACK_TOP with %define before %include):
+;   dstk: top 0x10FFF, grows downward into 0x10000..0x10FFF (4 KW)
+;   rstk: top 0x11FFF, grows downward into 0x11000..0x11FFF (4 KW)
 ;
-; (core.s's `sp` at 0x400..0x7FF is independent; STC programs typically
-;  ignore it.)
+; The return stack is always placed one page (0x1000 words) above the data
+; stack, so adjusting DSTACK_TOP moves both. core.s's `sp` at 0x400..0x7FF
+; is independent; STC programs typically ignore it.
+;
+; The high default address keeps the stacks well clear of any reasonable
+; monitor / loaded-program footprint at low addresses, even with libraries
+; pulled in via subs.s.
 
 %ifndef DSTACK_TOP
-%define DSTACK_TOP 0xBFF
-%endif
-
-%ifndef RSTACK_TOP
-%define RSTACK_TOP 0xFFF
+%define DSTACK_TOP 0x10FFF
 %endif
 
 ; Stack pointer cells live in the gap reserved by core.s immediately above
 ; its runtime data.
 .org 0x25
 dstk:   .word DSTACK_TOP
-rstk:   .word RSTACK_TOP
+rstk:   .word DSTACK_TOP + 0x1000
 
 .org 0x80
 

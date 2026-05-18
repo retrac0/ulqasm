@@ -1,40 +1,33 @@
-; puts -- print decimal digits from lib_digit0 and a newline via putc.
-; Saves ra around each putc call (leaf calls overwrite ra).
+; puts -- emit a null-terminated string via the UART.
+;
+; Strings live as one ASCII byte per word with a trailing 0 sentinel.
+; Use `.strz "..."` to produce that layout. Caller pattern:
+;
+;     set pptr, [banner]      ; pptr = address of the string
+;     call puts
+;     ...
+;     banner: .strz "hello\n"
+;
+; Cells used: `pptr` (current char address, advanced as we walk the string)
+; and `psra` (saved ra around the inner putc call).
+
+pptr:   .word 0
+psra:   .word 0
 
 puts:
-    beq lib_digit_cnt, zero, ps_zero
-    pidx, lib_digit_cnt, zero
-    dec pidx
+    psra, ra, zero
 ps_loop:
-    mov pdig, pidx
-    tmp2, lib_digit_base, zero
-    add padr, tmp2, pdig        ; padr = lib_digit0 + pidx (1× stride)
-    psld0+1, padr, zero
-psld0:
-    pdig, 0, zero
-    add pchr, pdig, lib_ascii_0
-    tmp1, ra, zero
+    ps_ld+1, pptr, zero
+ps_ld:
+    pchr, 0, zero
+    bz pchr, ps_done
     ra, zero, $+4, putc
-    .word 0 - (ps1)
-ps1:
-    ra, tmp1, zero
-    beq pidx, zero, ps_nl
-    dec pidx
+    .word 0 - (ps_after)
+ps_after:
+    inc pptr
     jmp ps_loop
-ps_zero:
-    pchr, lib_ascii_0, zero
-    tmp1, ra, zero
-    ra, zero, $+4, putc
-    .word 0 - (ps2)
-ps2:
-    ra, tmp1, zero
-ps_nl:
-    pchr, lib_ascii_lf, zero
-    tmp1, ra, zero
-    ra, zero, $+4, putc
-    .word 0 - (ps3)
-ps3:
-    ra, tmp1, zero
-    puts0+3, ra, zero, puts0
-puts0:
+ps_done:
+    ra, psra, zero
+    ps_ret+3, ra, zero, ps_ret
+ps_ret:
     zero, zero, zero, 0
