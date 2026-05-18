@@ -1,5 +1,5 @@
 ; puts -- print decimal digits from lib_digit0 and a newline via putc.
-; Saves ra around each putc (leaf calls overwrite ra).
+; Saves ra around each putc call (leaf calls overwrite ra).
 
 puts:
     beq lib_digit_cnt, zero, ps_zero
@@ -7,11 +7,8 @@ puts:
     dec pidx
 ps_loop:
     mov pdig, pidx
-    add padr, pdig, pdig
-    add padr, padr, padr
-    add padr, padr, pdig
     tmp2, lib_digit_base, zero
-    add padr, tmp2, padr
+    add padr, tmp2, pdig        ; padr = lib_digit0 + pidx (1× stride)
     psld0+1, padr, zero
 psld0:
     pdig, 0, zero

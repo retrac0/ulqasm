@@ -1,9 +1,9 @@
-; 05_indirect.s -- pointer dereference and indirect store via self-modification
+; 05_indirect.s -- pointer dereference and indirect store via the ld/st macros
 ;
 ; ULQ has no register-indirect addressing -- every operand is a fixed memory
-; address baked into the instruction word. To read or write through a pointer,
-; we patch the relevant field of a "trampoline" instruction at runtime, then
-; execute it.
+; address baked into the instruction word. Under the hood, `ld` and `st`
+; patch the operand field of the following instruction at runtime; see
+; ISA.md §5 for the underlying mechanism.
 ;
 ; Setup:
 ;   ptr        -- pointer cell; its content is the address of target_in
@@ -22,13 +22,8 @@
 main:
     stored, [0xCAFE], zero
 
-    deref_load+1, ptr, zero
-deref_load:
-    loaded, 0, zero
-
-    deref_store, ptr, zero
-deref_store:
-    0, stored, zero
+    ld loaded, ptr
+    st ptr, stored
 
     halt
 

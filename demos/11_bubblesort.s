@@ -3,10 +3,9 @@
 ; Sorts a 5-element array [5, 3, 8, 1, 9] in ascending order and prints the
 ; array before and after sorting, one element per line.
 ;
-; Demonstrates pointer arithmetic via the self-modifying indirect load/store
-; idiom (see demos/05_indirect.s): to read or write arr[k], compute the
-; address arr+k into a scratch cell, then patch the A or D field of a
-; trampoline instruction before executing it.
+; Demonstrates pointer arithmetic via the `ld` / `st` macros (see
+; demos/05_indirect.s and ISA.md §5): to read or write arr[k], compute the
+; address arr+k into a scratch cell, then use `ld` / `st` to dereference.
 ;
 ; Words:
 ;   print_array   non-leaf; loops i=0..4, indirect-loads each element, prints
@@ -21,7 +20,7 @@
 
 ; --- per-program data -------------------------------------------------------
 
-.org 0x38
+.org 0x40
 arr:     .word 5, 3, 8, 1, 9   ; 5 elements at arr+0 .. arr+4
 
 i:       .word 0                ; index for print_array
@@ -50,11 +49,8 @@ print_array:
     i, zero, zero
 pa_loop:
     bge i, [5], pa_done
-    ; indirect load: val_a = arr[i]
     add idx, [arr], i
-    pa_ld+1, idx, zero
-pa_ld:
-    val_a, 0, zero
+    ld val_a, idx
     print val_a
     inc i
     jmp pa_loop
@@ -71,29 +67,18 @@ s_outer:
 s_inner:
     bge j, [4], s_inner_done    ; j >= N-1: end pass
 
-    ; indirect load: val_a = arr[j]
     add idx, [arr], j
-    s_ld_a+1, idx, zero
-s_ld_a:
-    val_a, 0, zero
+    ld val_a, idx               ; val_a = arr[j]
 
-    ; indirect load: val_b = arr[j+1]
     mov idx2, idx
     inc idx2
-    s_ld_b+1, idx2, zero
-s_ld_b:
-    val_b, 0, zero
+    ld val_b, idx2              ; val_b = arr[j+1]
 
-    ; if val_a <= val_b: no swap needed
     ble val_a, val_b, s_no_swap
 
     ; swap: arr[j] = val_b, arr[j+1] = val_a
-    s_st_a, idx, zero
-s_st_a:
-    0, val_b, zero
-    s_st_b, idx2, zero
-s_st_b:
-    0, val_a, zero
+    st idx, val_b
+    st idx2, val_a
     changed, one, zero          ; mark that a swap occurred
 
 s_no_swap:

@@ -495,9 +495,22 @@ constant-multiplication peephole passes in conventional compilers.
 
 ### Bitwise operations
 
-Currently unimplemented. Bitwise AND/OR/XOR on a ULQ machine require either a bit-by-bit
-loop (extract one bit at a time using compare-and-subtract) or a precomputed lookup
-table. Neither is in `lib/`; treat this as a known gap.
+Implemented in [lib/bits.s](lib/bits.s) via a 32-iteration bit loop driven by a
+precomputed `pow2_table` of bit-values (defined in [lib/arith.s](lib/arith.s),
+shared with `udivmod`). Three caller-facing macros, all 3-address:
+
+```asm
+and  dst, a, b      ; bitwise AND
+or   dst, a, b      ; bitwise OR
+xor  dst, a, b      ; bitwise XOR
+```
+
+`not dst, src` is a special case: `~x = 0xFFFFFFFF - x`, so it expands to the
+single ULQ instruction `dst, neg1, src`. It does not go through the bit loop.
+
+The shift macros `shl`, `shr` (logical), and `sar` (arithmetic) are 3-address
+loops. `shl` is cheap (each step is `add x, x, x`); `shr` and `sar` halve via
+`udivmod` with divisor 2, so each one-bit shift costs ~32 inner-loop iterations.
 
 ---
 
@@ -628,22 +641,24 @@ every demo would have triplicated trampolines.
 Use `.org` to keep data, code, and stack on disjoint pages so address arithmetic is local
 and obvious. The convention in `lib/core.s`:
 
-- `0x00..0x2F` — library cells
-- `0x30..0x3F` — per-program cells
-- `0x40..` — code
-- `0x400..0x7FF` — data stack
-- `0x800..0xBFF` — return stack (when [stc.s](lib/stc.s) is in use)
+- `0x00..0x3F` — library cells (runtime data, scratch, division/bitwise routine state)
+- `0x40..0x7F` — per-program cells
+- `0x80..` — code (universal; library routines included via `lib/subs.s`
+  continue here after the program's `halt`)
+- `0x400..0x7FF` — data stack (`sp` from core.s, starts at `0x7FF`, grows down)
+- `0x800..0xBFF` — STC data stack (`dstk` from stc.s)
+- `0xC00..0xFFF` — STC return stack (`rstk` from stc.s)
 
 A new demo following this layout starts predictably:
 
 ```asm
 %include "../lib/core.s"
 
-.org 0x30
+.org 0x40
 my_var: .word 0
 ...
 
-.org 0x40
+.org 0x80
 main:
     ...
 ```
@@ -806,45 +821,78 @@ For deeper examples in the same style, walk through the demos in order:
 |----|------|------|
 | nop | 1 | `zero, zero, zero` |
 | zero D | 1 | `D, zero, zero` |
+| set D, V | 1 | `D, V, zero` |
 | neg D, X | 1 | `D, zero, X` |
 | sub D, A, B | 1 | `D, A, B` |
-| inc D | 1 | `D, D, neg1` |
-| dec D | 1 | `D, D, one` |
+| inc D | 1 | in-place; `D, D, neg1` |
+| dec D | 1 | in-place; `D, D, one` |
 | mov D, S | 2 | negate, negate-back via `tmp1` |
 | add D, A, B | 2 | negate B into `tmp1`, then subtract |
-| mul D, A, B | O(B) | repeated `add` loop ([mul.s](lib/mul.s)) |
+| shl1 D, X | 2 | `add D, X, X` (double) |
+| abs D, X | 4–6 | test high bit, conditional negate |
+| min D, A, B | 5–7 | conditional move from loser |
+| max D, A, B | 5–7 | conditional move from winner |
+| eq D, A, B | 7 | two branches, set 0 or 1 |
+| neq D, A, B | 7 | two branches, set 0 or 1 |
+| cmpu D, A, B | ~11 | branch tree → −1/0/+1 |
+| cmps D, A, B | ~19 | sign-bias + `cmpu` branch tree |
+| mul D, A, B | O(B) | repeated-add loop ([mul.s](lib/mul.s)) |
+| div D, A, B | ~320 | 32-iter binary division ([arith.s](lib/arith.s)) |
+| mod D, A, B | ~320 | 32-iter binary division ([arith.s](lib/arith.s)) |
+| divmod DQ, DR, A, B | ~320 | as above, both results |
+| idiv D, A, B | ~340 | sign-adjust + `udivmod` ([arith.s](lib/arith.s)) |
+| imod D, A, B | ~340 | sign-adjust + `udivmod` ([arith.s](lib/arith.s)) |
+| idivmod DQ, DR, A, B | ~340 | as above, both results |
+
+### Bitwise, by cost
+
+| Op | Cost | Notes |
+|----|------|-------|
+| not D, X | 1 | `D, neg1, X`; free, no loop |
+| shl D, X, N | O(N)·2 | double in a loop ([bits.s](lib/bits.s)) |
+| and D, A, B | ~160 | 32-iter bit loop ([bits.s](lib/bits.s)) |
+| or D, A, B | ~160 | 32-iter bit loop ([bits.s](lib/bits.s)) |
+| xor D, A, B | ~160 | 32-iter bit loop ([bits.s](lib/bits.s)) |
+| shr D, X, N | O(N)·320 | N × `udivmod` by 2 ([bits.s](lib/bits.s)) |
+| sar D, X, N | O(N)·320 | as `shr`, sign bit re-inserted each step |
 
 ### Control flow, by cost
 
 | Op | Cost | Form |
 |----|------|------|
 | jmp tgt | 1 | `zero, zero, zero, tgt` |
-| ble A, B, tgt | 1 | the raw instruction |
-| bge A, B, tgt | 1 | `ble` with swapped operands |
-| bgt A, B, tgt | 2 | `ble` skip, then `jmp` |
+| ble A, B, tgt | 1 | the raw instruction (unsigned ≤) |
+| bge A, B, tgt | 1 | `ble` with swapped operands (unsigned ≥) |
+| bz X, tgt | 1 | `tmp1, X, zero, tgt` |
+| bgt A, B, tgt | 2 | `ble` skip, then `jmp` (unsigned >) |
 | beq A, B, tgt | 2 | two `ble`s, both directions |
-| blt A, B, tgt | 3 | strict-less |
-| bne A, B, tgt | 3 | strict-inequality |
+| bnz X, tgt | 2 | `ble` skip, then `jmp` |
+| blt A, B, tgt | 3 | strict unsigned less-than |
+| bne A, B, tgt | 3 | strict inequality |
+| bles A, B, tgt | 5 | sign-bias setup + `ble` (signed ≤) |
+| bges A, B, tgt | 5 | sign-bias setup + `bge` (signed ≥) |
+| bgts A, B, tgt | 6 | sign-bias setup + `bgt` (signed >) |
+| blts A, B, tgt | 7 | sign-bias setup + `blt` (signed <) |
 | halt | 1 | `HALT, zero, zero, 0` |
 
 ### Indirection, by cost
 
-| Op | Cost | Pattern |
-|----|------|---------|
-| Indirect load (`dst = *ptr`) | 2 | patch A field, then load |
-| Indirect store (`*ptr = src`) | 2 | patch D field, then store |
-| Push | 3 | patch + store + dec |
-| Pop | 3 | inc + patch + load |
-| Peek | 4 | inc + patch + load + dec |
+| Op | Cost | Form |
+|----|------|------|
+| ld dst, ptr | 2 | `ld dst, ptr` — patch A field, then load |
+| st ptr, src | 2 | `st ptr, src` — patch D field, then store |
+| push stk, val | 3 | patch + store + dec |
+| pop stk, dest | 3 | inc + patch + load |
+| peek stk, dest | 4 | inc + patch + load + dec |
 
 ### Calls
 
 | Op | Cost | Mechanism |
 |----|------|-----------|
-| Leaf call | 1 | negative-return-address into `ra` |
-| Leaf return | 2 | patch N field of `ret_jmp`, jump through it |
-| `wenter` (re-entrant) | 3 | `push rsp, ra` |
-| `wexit` (re-entrant) | ~5 | `pop rsp, ra` + patched jump |
+| `call target` | 1+1w | negative-return-address into `ra`; 1 instr + 1 data word |
+| `ret` / `leaf_return` | 2 | patch N field of `ret_jmp`, jump through it |
+| `wenter` (re-entrant) | 3 | `push rstk, ra` |
+| `wexit` (re-entrant) | ~5 | `pop rstk, ra` + `ret` |
 
 ### I/O
 
@@ -853,14 +901,19 @@ For deeper examples in the same style, walk through the demos in order:
 | uart_put r | 1 | `UART, r, zero` |
 | uart_get r | 1 | `r, UART_IN, zero` |
 
-### Constants in core.s
+### Runtime cells in core.s
 
-| Cell | Holds | Used for |
-|------|-------|----------|
-| `zero` | 0 | Pseudo-immediate 0 |
-| `neg1` | 0xFFFFFFFF | Pseudo-immediate −1 (`inc`) |
-| `one` | 1 | Pseudo-immediate 1 (`dec`) |
-| `tmp1`, `tmp2` | scratch | Anonymous destinations |
-| `ra` | 0 | Return address register |
-| `sp` | 0x7FF | Data stack pointer |
-| `rsp` (stc.s) | 0xBFF | Return stack pointer |
+| Cell | Address | Holds | Used for |
+|------|---------|-------|----------|
+| `zero` | 0x00 | 0 | Pseudo-immediate 0 |
+| `neg1` | 0x08 | 0xFFFFFFFF | Pseudo-immediate −1 (`inc`) |
+| `one` | 0x09 | 1 | Pseudo-immediate 1 (`dec`) |
+| `tmp1`, `tmp2` | 0x0A–0x0B | scratch | Anonymous destinations |
+| `ra` | 0x0C | — | Return address register |
+| `sp` | 0x0D | 0x7FF | Leaf data-stack pointer |
+| `dstk` (stc.s) | 0x25 | 0xBFF | STC data-stack pointer |
+| `rstk` (stc.s) | 0x26 | 0xFFF | STC return-stack pointer |
+| `sign_bias` | 0x27 | 0x80000000 | Signed-branch bias constant |
+| `tmps` | 0x28 | scratch | Signed-branch / inline-macro scratch |
+| `lba`–`lbt` | 0x29–0x2E | scratch | Bitwise subroutine I/O |
+| `lda`–`ldi` | 0x2F–0x33 | scratch | Division subroutine I/O |

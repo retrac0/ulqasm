@@ -7,7 +7,7 @@
 %include "../lib/core.s"
 %include "../lib/stc.s"
 
-.org 0x38
+.org 0x40
 a:      .word 0
 b:      .word 0
 sum:    .word 0

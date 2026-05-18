@@ -8,7 +8,7 @@
 
 %include "../lib/core.s"
 
-.org 0x38
+.org 0x40
 wlen:     .word 0
 wb0:      .word 0
 wb1:      .word 0

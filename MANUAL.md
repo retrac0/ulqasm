@@ -626,9 +626,16 @@ If `ULQSIM` is unset, external-simulator tests are skipped.
 The runtime library lives in [lib/](lib/):
 
 - [`lib/core.s`](lib/core.s) — runtime data cells (`zero`, `neg1`, `one`, `tmp1`, `sp`, `ra`,
-  …), the boot trampoline at address 0, and macros for arithmetic, comparison, jump, call,
-  stack, and I/O.
-- [`lib/subs.s`](lib/subs.s) — pulls in `putc`, `itoa`, `puts`, `mul` leaf routines.
+  …), the boot trampoline at address 0, and macros for arithmetic, comparison, branches
+  (unsigned and signed), indirect load/store (`ld`/`st`), subroutine call/return, stack,
+  bitwise (`not` inline; `and`/`or`/`xor`/`shl`/`shr`/`sar` wrappers), division wrappers
+  (`div`/`mod`/`divmod`/`idiv`/`imod`/`idivmod`), and I/O.
+- [`lib/arith.s`](lib/arith.s) — `udivmod` and `idivmod` subroutines: 32-iteration binary
+  long-division with O(1) instruction count regardless of input magnitude.
+- [`lib/bits.s`](lib/bits.s) — bitwise subroutines (`lband`, `lbor`, `lbxor`) and shift
+  subroutines (`lshl`, `lshr`, `lsar`): 32-iteration bit loops. `not` is not a subroutine —
+  it expands to a single ULQ instruction (`neg1 - x`).
+- [`lib/subs.s`](lib/subs.s) — pulls in `putc`, `itoa`, `puts`, `mul`, `arith`, `bits` leaf routines.
 
 Annotated demonstration programs live in [demos/](demos/), each one starting with
 `%include "../lib/core.s"`:

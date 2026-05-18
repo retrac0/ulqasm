@@ -115,6 +115,14 @@ assertDemoIO path maxCycles input expectedOutput = do
     Left e -> assertFailure (T.unpack (formatAsmError e))
     Right ar -> assertSimOnWords (arWords ar) maxCycles input [] expectedOutput
 
+-- | Assemble a test fixture in test/fixtures/, simulate, and check UART output.
+assertFixtureIO :: FilePath -> Int -> String -> Assertion
+assertFixtureIO path maxCycles expectedOutput = do
+  r <- assembleFile oisc32Target path ["test/fixtures"] M.empty
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar -> assertSimOnWords (arWords ar) maxCycles "" [] expectedOutput
+
 -- | Like assertSimMem but calls the external binary in ULQSIM env var.
 --   Skips silently if ULQSIM is not set.
 assertSimMemExt :: Text -> Int -> [(Int, Int)] -> Assertion
@@ -165,6 +173,7 @@ main =
       , testGroup "linker"     linkerTests
       , testGroup "litpool"    litpoolTests
       , testGroup "sim"        simTests
+      , testGroup "lib"        libTests
       , testGroup "sim-ext"    simExtTests
       , testGroup "listing"    listingTests
       ]
@@ -740,6 +749,28 @@ simTests =
       assertDemoIO "demos/10_fib.s" 10000000 "" "55\n"
   , testCase "demo 11_bubblesort: sorts [5,3,8,1,9] ascending" $
       assertDemoIO "demos/11_bubblesort.s" 5000000 "" "5\n3\n8\n1\n9\n1\n3\n5\n8\n9\n"
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Library op tests (bitwise, shifts, division, signed branches)
+-- ---------------------------------------------------------------------------
+
+libTests :: [TestTree]
+libTests =
+  [ testCase "and/or/xor/not/eq/neq" $
+      assertFixtureIO "test/fixtures/t_bitwise.s" 500000
+        "8\n12\n10\n4294967295\n1\n0\n1\n0\n"
+  , testCase "shl/shr/sar" $
+      assertFixtureIO "test/fixtures/t_shifts.s" 500000
+        "8\n1\n2\n4294967294\n"
+  , testCase "div/mod/idiv/imod" $
+      assertFixtureIO "test/fixtures/t_divmod.s" 500000
+        "3\n2\n4294967292\n4294967295\n"
+  , testCase "signed branches and cmps" $
+      assertFixtureIO "test/fixtures/t_signed.s" 500000
+        "1\n0\n1\n4294967295\n"
+  , testCase "demo 05_indirect: ld/st via pointer" $
+      assertDemoIO "demos/05_indirect.s" 50000 "" ""
   ]
 
 -- ---------------------------------------------------------------------------

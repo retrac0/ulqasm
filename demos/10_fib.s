@@ -13,7 +13,7 @@
 %include "../lib/core.s"
 %include "../lib/stc.s"
 
-.org 0x30
+.org 0x40
 n:      .word 0
 t:      .word 0
 r1:     .word 0

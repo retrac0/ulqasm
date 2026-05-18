@@ -13,7 +13,7 @@
 
 ; --- per-program data --------------------------------------------------
 
-.org 0x38
+.org 0x40
 ch:    .word 0
 acc:   .word 0
 isdig: .word 0

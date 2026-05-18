@@ -1,30 +1,23 @@
-; stc.s -- strict subroutine-threaded-code layer for ulq.
+; stc.s -- subroutine-threaded-code (Forth-style) discipline on top of core.s.
 ;
-; Build on top of lib/core.s. Provides macros for a Forth-style call/return
-; discipline where each entry in a word's body is exactly one ulq instruction
-; that performs a leaf call, parents save their return address to a software
-; return stack, and a separate data stack carries values.
+; The `call` and `ret`/`leaf_return` macros are now defined in lib/core.s
+; (calling is fundamental to the machine abstraction, not specific to STC).
+; This layer adds the return-stack convention that lets calls nest beyond
+; the depth of a single `ra` register, plus the data stack.
 ;
-; Macros:
-;   call target        ; one-instruction leaf call to `target`
-;   wenter             ; word prologue: push ra onto the return stack
-;   wexit              ; word epilogue: pop ra, jump through it
-;   leaf_return        ; bare ra-jump return for leaf words
+; Macros provided here:
+;   wenter             ; word prologue: push current ra onto the return stack
+;   wexit              ; word epilogue: pop saved ra, jump through it
 ;
-; Two independent stacks are provided, each with its own pointer cell. All
-; stack operations use core.s's generic macros with the stack as first arg:
+; Stack operations come from core.s's generic macros with the stack pointer
+; cell as the first argument:
 ;
-;   push stk, val      ; push value at cell `val` onto stack `stk`
-;   pop  stk, dest     ; pop top of stack `stk` into cell `dest`
-;   peek stk, dest     ; copy top of `stk` to `dest` (non-destructive)
-;   push stk, [lit]    ; push an immediate constant or label address
-;
-; Examples using the two provided stacks:
-;   push dstk, acc     ; data stack push
-;   pop  dstk, result  ; data stack pop
-;   push dstk, [42]    ; push literal 42 onto data stack
-;   push rstk, ra      ; (used internally by `wenter`)
-;   pop  rstk, ra      ; (used internally by `wexit`)
+;   push dstk, val     ; push value at cell `val` onto the data stack
+;   pop  dstk, dest    ; pop top of data stack into cell `dest`
+;   peek dstk, dest    ; copy top of data stack to dest (non-destructive)
+;   push dstk, [42]    ; push the literal 42 via litpool
+;   push rstk, ra      ; (used internally by wenter)
+;   pop  rstk, ra      ; (used internally by wexit)
 ;
 ; Default stack regions (override with %define before %include "lib/stc.s"):
 ;   dstk: top 0xBFF, grows downward into 0x800..0xBFF
@@ -41,39 +34,19 @@
 %define RSTACK_TOP 0xFFF
 %endif
 
-; Pointers live in the unused gap immediately above core.s's runtime data.
-; core.s ends its runtime cells at address 0x24 (padr); we claim 0x25-0x26.
+; Stack pointer cells live in the gap reserved by core.s immediately above
+; its runtime data.
 .org 0x25
 dstk:   .word DSTACK_TOP
 rstk:   .word RSTACK_TOP
 
-.org 0x40
-
-; --- core entries ---------------------------------------------------------
-
-%macro call target
-    %gensym ret
-    ra, zero, $+4, target
-    .word 0 - (ret)
-ret:
-%endm
+.org 0x80
 
 %macro wenter
     push rstk, ra
 %endm
 
-; leaf_return: self-modify the next instruction's N field with `ra`, then
-; execute it. Use at the end of leaf words (no internal calls) instead of
-; wenter/wexit, saving 7 instructions of return-stack overhead.
-%macro leaf_return
-    %gensym ret_jmp
-    ret_jmp+3, ra, zero, ret_jmp
-ret_jmp:
-    zero, zero, zero, 0
-%endm
-
 %macro wexit
     pop rstk, ra
-    leaf_return
+    ret
 %endm
-
