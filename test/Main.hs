@@ -865,9 +865,9 @@ listingTests =
 
   , testCase "link litpool dump: shared litpool from two objects dedups" $ do
       objR1 <- assembleTextToObject oisc32Target
-                "zero: .word 0\nmain: zero, [99], zero, 0\n" [] M.empty
+                ".global zero\nzero: .word 0\nmain: zero, [99], zero, 0\n" [] M.empty
       objR2 <- assembleTextToObject oisc32Target
-                "zero: .word 0\n.global other\nother: zero, [99], zero, 0\n" [] M.empty
+                ".global other\nother: zero, [99], zero, 0\n" [] M.empty
       case (objR1, objR2) of
         (Right o1, Right o2) ->
           case linkObjectFiles oisc32Target

@@ -1,19 +1,40 @@
-; arith.s -- unsigned and signed integer division.
+; arith.s -- integer multiplication and division.
 ;
-; udivmod is the core: binary long division by repeated shift-and-subtract,
-; producing both quotient and remainder. The pow2_table that drives it is
-; also shared with lib/bits.s; arith.s defines it.
+; lmul    -- unsigned multiply (repeated add).
+; udivmod -- unsigned divide (binary long division).
+; idivmod -- signed divide on top of udivmod.
+;
+; udivmod is driven by a pow2_table that's also shared with lib/bits.s;
+; arith.s defines it.
 ;
 ; Cells used (defined in lib/core.s):
-;   lda, ldb            -- inputs (dividend, divisor)
-;   ldq, ldr            -- outputs (quotient, remainder)
-;   ldi                 -- loop index
+;   lma, lmb, lmi, lmp  -- multiply inputs/scratch/product
+;   lda, ldb            -- division inputs (dividend, divisor)
+;   ldq, ldr            -- division outputs (quotient, remainder)
+;   ldi                 -- division loop index
 ;   lbt                 -- scratch: current bit value (= pow2_table[ldi])
 ;   tmps                -- scratch for table indexing
 ;   idsa, idsb, idra    -- private to idivmod (sign flags + saved ra)
 ;
 ; Each routine is self-contained except for idivmod, which calls udivmod
 ; and saves ra in idra across the call.
+
+; --- lmul: lma = lma * lmb (unsigned), lmb cleared ----------------------
+
+lmul:
+    mov lmi, lma
+    lmp, zero, zero
+lmul_loop:
+    beq lmb, zero, lmul_done
+    add lmp, lmp, lmi
+    dec lmb
+    jmp lmul_loop
+lmul_done:
+    mov lma, lmp
+    lmb, zero, zero
+    lmul0+3, ra, zero, lmul0
+lmul0:
+    zero, zero, zero, 0
 
 ; --- pow2 table: 32-bit power-of-two values from MSB to LSB, plus 0 ------
 ; Walked by udivmod and by the routines in lib/bits.s. pow2_table[i] is

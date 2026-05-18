@@ -7,6 +7,7 @@
 ; Example (type then newline):  3 4 + p  -> prints 7
 
 %include "../lib/core.s"
+%include "../lib/stack.s"
 
 .org 0x40
 wlen:     .word 0

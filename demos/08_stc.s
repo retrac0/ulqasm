@@ -1,11 +1,11 @@
 ; 08_stc.s -- minimal subroutine-threaded-code demo
 ;
 ; Computes 5 + 7 using stack-oriented words and prints the result (12).
-; Demonstrates the stc.s layer: call, wenter/wexit, leaf_return, and
-; core.s's generic push/pop with the dstk pointer and litpool literals.
+; Demonstrates the stack.s layer: call, enter/rets, retl, and the
+; generic push/pop with the dstk pointer and litpool literals.
 
 %include "../lib/core.s"
-%include "../lib/stc.s"
+%include "../lib/stack.s"
 
 .org 0x40
 a:      .word 0
@@ -26,14 +26,14 @@ add_word:
     pop dstk, b
     add sum, a, b
     push dstk, sum
-    leaf_return
+    retl
 
 ; print_word: ( n -- )  pop top of stack and print it as decimal.
 ;   Non-leaf: `print` calls itoa/puts which clobber ra.
 print_word:
-    wenter
+    enter
     pop dstk, a
     print a
-    wexit
+    rets
 
 %include "../lib/subs.s"

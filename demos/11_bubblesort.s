@@ -16,7 +16,7 @@
 ;           1 3 5 8 9   (after)
 
 %include "../lib/core.s"
-%include "../lib/stc.s"
+%include "../lib/stack.s"
 
 ; --- per-program data -------------------------------------------------------
 
@@ -45,7 +45,7 @@ main:
 ; Non-leaf: uses `print` which calls itoa/puts and clobbers ra.
 
 print_array:
-    wenter
+    enter
     i, zero, zero
 pa_loop:
     bge i, [5], pa_done
@@ -55,7 +55,7 @@ pa_loop:
     inc i
     jmp pa_loop
 pa_done:
-    wexit
+    rets
 
 ; --- sort: ( -- )  bubble sort in-place ------------------------------------
 ; Leaf: no calls to mul/print, so ra is never clobbered.
@@ -86,6 +86,6 @@ s_no_swap:
     jmp s_inner
 s_inner_done:
     bne changed, zero, s_outer  ; repeat if any swap happened this pass
-    leaf_return
+    retl
 
 %include "../lib/subs.s"

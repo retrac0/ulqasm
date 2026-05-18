@@ -50,8 +50,8 @@ pidx:   .word 0
 pchr:   .word 0
 padr:   .word 0
 
-; 0x25, 0x26 are claimed by lib/stc.s (dstk, rstk) when included.
-; Skip them here so stc.s's .org lands at the expected place.
+; 0x25, 0x26 are claimed by lib/stack.s (dstk, rstk) when included.
+; Skip them here so stack.s's .org lands at the expected place.
 .org 0x27
 sign_bias: .word 0x80000000     ; for signed-compare / signed-branch bias trick
 tmps:      .word 0              ; scratch for multi-instr inline macros
@@ -342,41 +342,23 @@ done:
 %endm
 
 ; ===========================================================================
-; Section 5: Stack operations (generic over the stack pointer cell)
-; ===========================================================================
-
-%macro push stk, val
-    $+4, stk, zero
-    0, val, zero
-    dec stk
-%endm
-
-%macro pop stk, dest
-    inc stk
-    $+5, stk, zero
-    dest, 0, zero
-%endm
-
-%macro peek stk, dest
-    inc stk
-    $+5, stk, zero
-    dest, 0, zero
-    dec stk
-%endm
-
-; ===========================================================================
-; Section 6: Subroutine call / return
+; Section 5: Subroutine call / return
 ; ===========================================================================
 ;
-; call: single-instruction leaf call. The data word holds 0 - ret so the
-; subtraction `mem[ra] = mem[zero] - mem[data] = ret` produces the return
+; Stack operations (push/pop/peek) and the STC return-stack discipline
+; (enter/rets) live in lib/stack.s. Only the calling primitives -- which
+; are fundamental to the machine abstraction -- live here.
+;
+; call: single-instruction leaf call. The data word holds 0 - retaddr so the
+; subtraction `mem[ra] = mem[zero] - mem[data] = retaddr` produces the return
 ; address, and the branch fires because the negated-address has its high bit
 ; set. See ISA.md §7 for the underlying trick.
 ;
-; ret / leaf_return: self-modify the next instruction's N field with ra,
-; then execute it. Two names for the same macro -- "ret" reads naturally in
-; new code; "leaf_return" preserved for backward compatibility with stc.s
-; demos that already use it.
+; retl: leaf-word return. Self-modify the next instruction's N field with
+; ra, then execute it. "retl" = "return from leaf" -- the suffix marks that
+; ra must still hold the return address (no nested calls have clobbered it).
+; Non-leaf words use `rets` (defined in stack.s) which pops ra off the return
+; stack first.
 
 %macro call target
     %gensym ret
@@ -385,14 +367,7 @@ done:
 ret:
 %endm
 
-%macro ret
-    %gensym ret_jmp
-    ret_jmp+3, ra, zero, ret_jmp
-ret_jmp:
-    zero, zero, zero, 0
-%endm
-
-%macro leaf_return
+%macro retl
     %gensym ret_jmp
     ret_jmp+3, ra, zero, ret_jmp
 ret_jmp:
@@ -400,11 +375,11 @@ ret_jmp:
 %endm
 
 ; ===========================================================================
-; Section 7: Wrappers around library subroutines
+; Section 6: Wrappers around library subroutines
 ; ===========================================================================
 ;
 ; Each wrapper loads the routine's input cells, performs a `call`, then
-; reads the result. The underlying routines live in lib/mul.s, lib/arith.s,
+; reads the result. The underlying routines live in lib/arith.s and
 ; lib/bits.s -- pulled in by lib/subs.s after the program's halt.
 
 %macro mul dst, a, b

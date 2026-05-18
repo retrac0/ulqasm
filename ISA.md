@@ -111,7 +111,7 @@ core.s):
 | `0x30..0x3F` | Per-program data |
 | `0x40..` | Code |
 | `0x400..0x7FF` | Stack (sp starts at 0x7FF, grows down) |
-| `0xC00..0xBFF` | Return stack (rsp), if using the [stc.s](lib/stc.s) layer |
+| `0xC00..0xBFF` | Return stack (rsp), if using the [stack.s](lib/stack.s) layer |
 
 ---
 
@@ -342,7 +342,7 @@ A live demonstration of all three lives in [demos/06_stack.s](demos/06_stack.s).
 ### Multiple stacks
 
 There is nothing special about `sp`. A second stack pointer (say, `rsp`) gives you a second
-independent stack. The [stc.s](lib/stc.s) layer in §11 uses exactly this technique: `sp`
+independent stack. The [stack.s](lib/stack.s) layer in §11 uses exactly this technique: `sp`
 is the data stack, `rsp` is the return stack, and both use the same `push`/`pop` macros.
 
 ---
@@ -378,7 +378,7 @@ What happens at runtime:
 After this single instruction, `ra` holds the return address and pc is at `FUNC`. One
 cycle. No stack manipulation, no separate "save link" step.
 
-The pattern is so common that [stc.s](lib/stc.s) wraps it in a macro:
+The pattern is so common that [stack.s](lib/stack.s) wraps it in a macro:
 
 ```asm
 %macro call target
@@ -421,7 +421,7 @@ first:
 ```
 
 `lib/puts.s` does this around every `putc` call. For deeper nesting, push `ra` onto a
-return stack instead — which is what `wenter`/`wexit` in [stc.s](lib/stc.s) do.
+return stack instead — which is what `enter`/`rets` in [stack.s](lib/stack.s) do.
 
 ---
 
@@ -432,7 +432,7 @@ subtraction is a software loop.
 
 ### Multiply — repeated addition
 
-[lib/mul.s](lib/mul.s) computes `lma ← lma × lmb` by adding `lma` to a running product
+The `lmul` routine in [lib/arith.s](lib/arith.s) computes `lma ← lma × lmb` by adding `lma` to a running product
 `lmb` times:
 
 ```asm
@@ -620,14 +620,14 @@ my_routine:
 ```
 
 `tmp1` is fine for one level. For deeper nesting, push to a return stack — which is
-exactly what `wenter` does in [stc.s](lib/stc.s).
+exactly what `enter` does in [stack.s](lib/stack.s).
 
 ### 10.6 Name your scratch
 
 `tmp1, tmp2` are global and unowned. As soon as two routines share them across a call,
 data can be silently corrupted. The library convention is to give each routine its own
 named cells (`pmv, pdig, pidx, pchr, padr` in [puts.s](lib/puts.s); `lma, lmb, lmi, lmp`
-in [mul.s](lib/mul.s)). This costs a few words of memory and prevents most aliasing bugs.
+in [arith.s](lib/arith.s)). This costs a few words of memory and prevents most aliasing bugs.
 
 ### 10.7 Hide indirection behind macros
 
@@ -646,8 +646,8 @@ and obvious. The convention in `lib/core.s`:
 - `0x80..` — code (universal; library routines included via `lib/subs.s`
   continue here after the program's `halt`)
 - `0x400..0x7FF` — data stack (`sp` from core.s, starts at `0x7FF`, grows down)
-- `0x800..0xBFF` — STC data stack (`dstk` from stc.s)
-- `0xC00..0xFFF` — STC return stack (`rstk` from stc.s)
+- `0x800..0xBFF` — STC data stack (`dstk` from stack.s)
+- `0xC00..0xFFF` — STC return stack (`rstk` from stack.s)
 
 A new demo following this layout starts predictably:
 
@@ -667,14 +667,14 @@ main:
 
 ## 11. Stack-Oriented Code: Subroutine-Threaded Forth
 
-Once `push`/`pop` and one-instruction `call`/`wenter`/`wexit` are in hand, a Forth-style
-discipline becomes natural. The [lib/stc.s](lib/stc.s) layer provides exactly that:
+Once `push`/`pop` and one-instruction `call`/`enter`/`rets` are in hand, a Forth-style
+discipline becomes natural. The [lib/stack.s](lib/stack.s) layer provides exactly that:
 
 | Macro | Effect |
 |-------|--------|
 | `call target` | One-instruction leaf call to `target` (writes ra, branches). |
-| `wenter` | Word prologue: push ra onto the return stack. |
-| `wexit` | Word epilogue: pop ra and jump through it. |
+| `enter` | Word prologue: push ra onto the return stack. |
+| `rets` | Word epilogue: pop ra and jump through it. |
 | `dpush val` | Push `mem[val]` onto the data stack. |
 | `dpop dest` | Pop top of data stack into `dest`. |
 | `dpeek dest` | Copy top of data stack to `dest` without popping. |
@@ -685,9 +685,9 @@ The data stack reuses `sp` from core.s; the return stack uses a new pointer `rsp
 
 ```asm
 my_word:
-    wenter
+    enter
     ...body, calls other words, manipulates the data stack...
-    wexit
+    rets
 ```
 
 …and is called the same way:
@@ -697,7 +697,7 @@ my_word:
 ```
 
 The key property: because every call writes the return address through the same `ra`
-cell, and `wenter` immediately pushes that cell onto the return stack, **calls nest
+cell, and `enter` immediately pushes that cell onto the return stack, **calls nest
 naturally to any depth**. The return stack does the bookkeeping that the single `ra`
 register cannot.
 
@@ -714,18 +714,18 @@ main:
     halt
 
 add_word:                  ; ( a b -- a+b )
-    wenter
+    enter
     dpop a
     dpop b
     add sum, a, b
     dpush sum
-    wexit
+    rets
 
 print_word:                ; ( n -- )
-    wenter
+    enter
     dpop a
     print a
-    wexit
+    rets
 ```
 
 The comments in parentheses are Forth-style "stack effect" annotations: the data stack
@@ -738,8 +738,8 @@ instructions of indirection and self-modification.
 Each piece of the discipline collapses to ideas from the earlier sections:
 
 - `call` is the negative-return-address trick (§7) wrapped in a macro.
-- `wenter` is `push rsp, ra` — that is, indirect-store through `rsp` (§6).
-- `wexit` is `pop rsp, ra` followed by the patched-jump idiom (§7).
+- `enter` is `push rsp, ra` — that is, indirect-store through `rsp` (§6).
+- `rets` is `pop rsp, ra` followed by the patched-jump idiom (§7).
 - `dpush`/`dpop`/`dpeek` are the stack macros over `sp` (§6).
 
 Self-modifying trampolines are invisible to the writer of a `add_word`; they are doing
@@ -836,7 +836,7 @@ For deeper examples in the same style, walk through the demos in order:
 | neq D, A, B | 7 | two branches, set 0 or 1 |
 | cmpu D, A, B | ~11 | branch tree → −1/0/+1 |
 | cmps D, A, B | ~19 | sign-bias + `cmpu` branch tree |
-| mul D, A, B | O(B) | repeated-add loop ([mul.s](lib/mul.s)) |
+| mul D, A, B | O(B) | repeated-add loop ([arith.s](lib/arith.s)) |
 | div D, A, B | ~320 | 32-iter binary division ([arith.s](lib/arith.s)) |
 | mod D, A, B | ~320 | 32-iter binary division ([arith.s](lib/arith.s)) |
 | divmod DQ, DR, A, B | ~320 | as above, both results |
@@ -890,9 +890,9 @@ For deeper examples in the same style, walk through the demos in order:
 | Op | Cost | Mechanism |
 |----|------|-----------|
 | `call target` | 1+1w | negative-return-address into `ra`; 1 instr + 1 data word |
-| `ret` / `leaf_return` | 2 | patch N field of `ret_jmp`, jump through it |
-| `wenter` (re-entrant) | 3 | `push rstk, ra` |
-| `wexit` (re-entrant) | ~5 | `pop rstk, ra` + `ret` |
+| `retl` | 2 | patch N field of `ret_jmp`, jump through it |
+| `enter` (re-entrant) | 3 | `push rstk, ra` |
+| `rets` (re-entrant) | ~5 | `pop rstk, ra` + `retl` |
 
 ### I/O
 
@@ -911,8 +911,8 @@ For deeper examples in the same style, walk through the demos in order:
 | `tmp1`, `tmp2` | 0x0A–0x0B | scratch | Anonymous destinations |
 | `ra` | 0x0C | — | Return address register |
 | `sp` | 0x0D | 0x7FF | Leaf data-stack pointer |
-| `dstk` (stc.s) | 0x25 | 0xBFF | STC data-stack pointer |
-| `rstk` (stc.s) | 0x26 | 0xFFF | STC return-stack pointer |
+| `dstk` (stack.s) | 0x25 | 0xBFF | STC data-stack pointer |
+| `rstk` (stack.s) | 0x26 | 0xFFF | STC return-stack pointer |
 | `sign_bias` | 0x27 | 0x80000000 | Signed-branch bias constant |
 | `tmps` | 0x28 | scratch | Signed-branch / inline-macro scratch |
 | `lba`–`lbt` | 0x29–0x2E | scratch | Bitwise subroutine I/O |

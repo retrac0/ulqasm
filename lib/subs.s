@@ -3,6 +3,5 @@
 %include "putc.s"
 %include "itoa.s"
 %include "puts.s"
-%include "mul.s"
 %include "arith.s"
 %include "bits.s"

@@ -3,13 +3,13 @@
 ; Same external behavior as 07_rpn.s (read whitespace-delimited tokens,
 ; push numbers, apply +,-,*,d,x,p, halt on EOF). Restructured so every
 ; operation is its own word, called via `call`. Words that don't make
-; further calls return with `leaf_return`; words that do use `wenter`
-; on entry and `wexit` on exit to thread the return-stack chain.
+; further calls return with `retl`; words that do use `enter` on entry
+; and `rets` on exit to thread the return-stack chain.
 ;
 ; Example:  echo "5 7 + p" | sim 09_rpn_stc.bin   -> prints 12
 
 %include "../lib/core.s"
-%include "../lib/stc.s"
+%include "../lib/stack.s"
 
 ; --- per-program data --------------------------------------------------
 
@@ -36,7 +36,7 @@ main:
     halt
 
 mainloop:
-    wenter
+    enter
 ml_loop:
     call read_char            ; ch <- next byte; flag := 1 if EOF
     bne flag, zero, ml_eof
@@ -50,7 +50,7 @@ ml_tok:
     jmp ml_loop
 ml_eof:
     call try_process          ; flush a token left dangling at EOF
-    wexit
+    rets
 
 ; --- leaf words (no internal calls) -----------------------------------
 
@@ -61,7 +61,7 @@ read_char:
     bne ch, zero, rc_done
     flag, one, zero
 rc_done:
-    leaf_return
+    retl
 
 ; check_ws: flag := 1 if ch is space or LF, else 0.
 check_ws:
@@ -72,13 +72,13 @@ check_ws:
 cw_yes:
     flag, one, zero
 cw_done:
-    leaf_return
+    retl
 
 ; buffer_char: store ch into wb[wlen], inc wlen; if ch is '0'..'9',
 ; mark isdig=1 and fold the digit into acc (acc = acc*10 + (ch-'0')).
 ; Non-leaf: `mul` calls lmul which clobbers ra.
 buffer_char:
-    wenter
+    enter
     wi, wlen, zero
     bge wi, [4], bc_done      ; ignore overflow
     beq wi, zero, bc_st0
@@ -108,64 +108,64 @@ bc_maybedig:
     mul acc, acc, [10]
     add acc, acc, dig
 bc_done:
-    wexit
+    rets
 
 ; clear_state: reset per-token state (wlen, acc, isdig).
 clear_state:
     wlen, zero, zero
     acc, zero, zero
     isdig, zero, zero
-    leaf_return
+    retl
 
 ; --- data-stack primitives (leaf) -------------------------------------
 
 do_push:                        ; ( -- acc )
     push dstk, acc
-    leaf_return
+    retl
 
 do_add:                         ; ( a b -- a+b )
     pop dstk, op
     pop dstk, acc
     add acc, acc, op
     push dstk, acc
-    leaf_return
+    retl
 
 do_sub:                         ; ( a b -- a-b )
     pop dstk, op
     pop dstk, acc
     sub acc, acc, op
     push dstk, acc
-    leaf_return
+    retl
 
 do_dup:                         ; ( a -- a a )
     peek dstk, acc
     push dstk, acc
-    leaf_return
+    retl
 
 do_drop:                        ; ( a -- )
     pop dstk, acc
-    leaf_return
+    retl
 
 ; --- non-leaf primitives (call into lmul/itoa/puts) -------------------
 
 do_mul:                         ; ( a b -- a*b )
-    wenter
+    enter
     pop dstk, op
     pop dstk, acc
     mul acc, acc, op
     push dstk, acc
-    wexit
+    rets
 
 do_print:                       ; ( a -- )
-    wenter
+    enter
     pop dstk, acc
     print acc
-    wexit
+    rets
 
 ; --- token dispatcher -------------------------------------------------
 
 try_process:
-    wenter
+    enter
     wi, wlen, zero
     beq wi, zero, tp_done       ; empty buffer — nothing to do
     wi, isdig, zero
@@ -201,6 +201,6 @@ tp_drop:
 tp_print:
     call do_print
 tp_done:
-    wexit
+    rets
 
 %include "../lib/subs.s"

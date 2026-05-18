@@ -1,7 +1,7 @@
 ; 10_fib.s -- recursive Fibonacci on the subroutine-threaded-code layer.
 ;
 ; Computes fib(10) = 55 by recursion and prints the result. Demonstrates:
-;   - STC call / wenter / wexit cooperating with deep recursion
+;   - STC call / enter / rets cooperating with deep recursion
 ;   - the return stack carrying continuations across nested calls
 ;   - the data stack doubling as scratch storage so the live `n` survives
 ;     across a recursive call that would otherwise clobber the cell
@@ -11,7 +11,7 @@
 ;     return fib(n-1) + fib(n-2)
 
 %include "../lib/core.s"
-%include "../lib/stc.s"
+%include "../lib/stack.s"
 
 .org 0x40
 n:      .word 0
@@ -33,7 +33,7 @@ main:
 ; stack across the fib(n-1) call, then stashes fib(n-1) across the
 ; fib(n-2) call, then sums the two results and pushes that.
 fib:
-    wenter
+    enter
     pop dstk, n
     blt n, [2], fib_base
     sub t, n, one
@@ -54,13 +54,13 @@ fib:
 fib_base:
     push dstk, n
 fib_done:
-    wexit
+    rets
 
 ; print_word: ( n -- )  pop top of stack and print as decimal.
 print_word:
-    wenter
+    enter
     pop dstk, n
     print n
-    wexit
+    rets
 
 %include "../lib/subs.s"

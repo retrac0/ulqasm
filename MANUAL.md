@@ -400,7 +400,7 @@ call abs_func      ; second call gets a different __g_ret_*
 ```
 
 Each invocation produces a fresh `__g_ret_<N>` so the two expansions do not collide.
-See [lib/stc.s](lib/stc.s) for the full subroutine-threaded-code layer built on this
+See [lib/stack.s](lib/stack.s) for the full subroutine-threaded-code layer built on this
 primitive, and [§7.1](#71-subroutine-threaded-code) for usage.
 
 ### 3.5 Conditional Assembly
@@ -649,7 +649,7 @@ Annotated demonstration programs live in [demos/](demos/), each one starting wit
 | [05_indirect.s](demos/05_indirect.s) | Pointer load and store via self-modifying code |
 | [06_stack.s](demos/06_stack.s) | Stack push/pop using `sp` plus indirection |
 | [07_rpn.s](demos/07_rpn.s) | A whitespace-tokenised RPN calculator on UART |
-| [08_stc.s](demos/08_stc.s) | STC: `call`/`wenter`/`wexit`, generic `push`/`pop` with dstk |
+| [08_stc.s](demos/08_stc.s) | STC: `call`/`enter`/`rets`, generic `push`/`pop` with dstk |
 | [09_rpn_stc.s](demos/09_rpn_stc.s) | RPN calculator rewritten in STC style; inline literals |
 | [10_fib.s](demos/10_fib.s) | Recursive Fibonacci using the data stack as a save area |
 | [11_bubblesort.s](demos/11_bubblesort.s) | Bubble sort with pointer arithmetic (indirect load/store) |
@@ -659,7 +659,7 @@ without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
 
 ### 7.1 Subroutine-Threaded Code
 
-[lib/stc.s](lib/stc.s) layers a strict subroutine-threaded-code (STC) discipline on top
+[lib/stack.s](lib/stack.s) layers a strict subroutine-threaded-code (STC) discipline on top
 of [lib/core.s](lib/core.s). The design rule is uniform: **each entry in a word's body
 is exactly one ulq instruction that performs a leaf call** to another word. Parent words
 save their own return address to a software return stack on entry, restore it on exit,
@@ -669,18 +669,18 @@ and the data stack carries argument and result values.
 - Data stack (`dstk`): pointer at address `0x25`, top `0xBFF` by default, grows downward into `0x800..0xBFF`.
 - Return stack (`rstk`): pointer at address `0x26`, top `0xFFF` by default, grows downward into `0xC00..0xFFF`.
 
-Override either default with `%define DSTACK_TOP`/`%define RSTACK_TOP` *before* `%include "../lib/stc.s"`.
+Override either default with `%define DSTACK_TOP`/`%define RSTACK_TOP` *before* `%include "../lib/stack.s"`.
 
 **Macros provided:**
 
 | Macro | Effect | Approx. cost |
 |---|---|---|
 | `call target` | One-instruction leaf call. Sets `ra` to the address after the embedded data word; branches to `target`. | 4 words instr + 1 word data |
-| `wenter` | Word prologue: push current `ra` to the return stack. | 3 instructions |
-| `wexit` | Word epilogue: pop saved `ra`, self-modify-and-jump through it. | 5 instructions |
-| `leaf_return` | Leaf-word return: self-modify-and-jump through `ra` without touching rstk. | 2 instructions |
+| `enter` | Word prologue: push current `ra` to the return stack. | 3 instructions |
+| `rets` | Word epilogue: pop saved `ra`, self-modify-and-jump through it. | 5 instructions |
+| `retl` | Leaf-word return: self-modify-and-jump through `ra` without touching rstk. | 2 instructions |
 
-**Stack operations** use core.s's generic macros with the stack pointer as first argument.
+**Stack operations** are generic macros parameterised by the stack-pointer cell.
 No stack-specific wrappers exist; the stack name is just a cell holding the current top:
 
 ```asm
@@ -688,8 +688,8 @@ push dstk, acc          ; push mem[acc] onto the data stack
 pop  dstk, result       ; pop data stack into mem[result]
 peek dstk, tmp          ; copy top of data stack to mem[tmp], no pop
 push dstk, [42]         ; push the literal 42 (litpool cell, no inline jump needed)
-push rstk, ra           ; (done internally by wenter)
-pop  rstk, ra           ; (done internally by wexit)
+push rstk, ra           ; (done internally by enter)
+pop  rstk, ra           ; (done internally by rets)
 ```
 
 Any named cell or litpool literal works as the value argument; any pointer cell works as
@@ -698,20 +698,20 @@ the stack argument, so the same code pattern generalises to an arbitrary number 
 **Call/return contract:**
 
 A `call` writes the address one past its embedded data word into `ra` and branches to
-the target. A word that intends to make further calls must execute `wenter` *immediately*
+the target. A word that intends to make further calls must execute `enter` *immediately*
 to spill `ra` to the return stack before subsequent calls clobber it; it must execute
-`wexit` as its last action to restore `ra` and jump back to the caller. Truly leaf words
-(no internal calls) may use `leaf_return` instead.
+`rets` as its last action to restore `ra` and jump back to the caller. Truly leaf words
+(no internal calls) may use `retl` instead.
 
 **Important:** any macro that internally calls a library subroutine (`mul`, `print`,
 `uart_put` via `putc`, …) overwrites `ra`. Words that use such macros are non-leaf and
-must use `wenter`/`wexit` even if they contain no explicit `call` instructions.
+must use `enter`/`rets` even if they contain no explicit `call` instructions.
 
 **Example:**
 
 ```asm
 %include "../lib/core.s"
-%include "../lib/stc.s"
+%include "../lib/stack.s"
 
 .org 0x38
 a:   .word 0
@@ -730,13 +730,13 @@ add_word:                ; ( a b -- a+b ), leaf
     pop  dstk, sum       ; borrow sum as b here
     add  sum, a, sum
     push dstk, sum
-    leaf_return
+    retl
 
 print_word:              ; ( n -- ), non-leaf: print clobbers ra
-    wenter
+    enter
     pop  dstk, a
     print a
-    wexit
+    rets
 
 %include "../lib/subs.s"
 ```
