@@ -61,26 +61,30 @@ operation is enough to implement all arithmetic, logic, and control flow.
 
 **Memory-mapped I/O:**
 
-| Address | Name | Behaviour |
-|---------|------|-----------|
-| `0xFFFFFFFF` | Halt | Writing to this address stops execution immediately, before the write completes. |
-| `0xFFFFFFFA` | UART out | Writing sends a character byte; ignored in the pure Haskell simulator. |
-| `0xFFFFFFFB` | UART ready | Read-only; always returns 0 in the pure simulator. |
+| Address | Name | Read | Write |
+|---------|------|------|-------|
+| `0xFFFFFFFA` | UART out | always 0 | low 8 bits → UART output stream |
+| `0xFFFFFFFB` | UART out-ready | always 1 (output is always ready) | ignored |
+| `0xFFFFFFFC` | UART in | next input byte (0 on EOF) | ignored |
+| `0xFFFFFFFD` | UART in-ready | 1 if an input byte is buffered, 0 otherwise | ignored |
+| `0xFFFFFFFF` | Halt | (untested) | stops execution immediately, before the write completes |
 
 **Register and instruction conventions:**
 
-OISC-32 has no hardware registers or named opcodes. In practice, programs reserve fixed
-memory locations for registers and memory-mapped operation routines. The example programs
-in this distribution use the following naming convention (defined via `%define` or labels
-in an included header):
+OISC-32 has no hardware registers and no named opcodes. The assembler assigns no built-in
+meaning to any identifier. In practice, [lib/core.s](lib/core.s) reserves a small set of
+named memory cells starting at address 0 that act as pseudo-registers:
 
-- `r0` — always 0 (hardwired by convention)
-- `r1`–`r6` — general-purpose
-- `r7` — always −1 (hardwired by convention; used for copies and decrements)
+- `zero` (0x00) — always 0
+- `neg1` (0x04) — 0xFFFFFFFF (used by `inc`)
+- `one` (0x05) — 1 (used by `dec`)
+- `tmp1`, `tmp2` (0x06, 0x07) — anonymous scratch
+- `ra` (0x08) — return-address register set by `call`
+- `sp` (0x09) — leaf-level data-stack pointer (`0x7FF`, grows down)
 
-Named operations (`and`, `addc`, `sub`, `bt`, `bf`, `halt`, …) are also memory-mapped
-routines whose addresses are given by the target platform's standard library. The assembler
-assigns no built-in meaning to these names.
+Synthetic instructions (`add`, `mov`, `jmp`, `beq`, …) are macros that expand to one or
+more raw ULQ instructions; they all live in `lib/core.s`. See
+[ISA.md](ISA.md) for the full set of conventions and the complete cell layout.
 
 ---
 
@@ -601,7 +605,13 @@ data SimResult
 - Execution runs for at most `maxCycles` steps.
 - **Halt:** when the `d` field of the fetched instruction equals `0xFFFFFFFF`, execution
   stops immediately without performing the write. The cycle is not counted.
-- **UART:** writes to `0xFFFFFFFA` are silently discarded; reads from `0xFFFFFFFB` return 0.
+- **UART out (`0xFFFFFFFA`):** writes are captured into the simulator's output buffer;
+  reads return 0.
+- **UART out-ready (`0xFFFFFFFB`):** reads return 1 (output is always ready); writes are ignored.
+- **UART in (`0xFFFFFFFC`):** reads consume the next byte from the simulator's input
+  buffer, returning 0 on EOF; writes are ignored.
+- **UART in-ready (`0xFFFFFFFD`):** reads return 1 if a byte is buffered, 0 otherwise;
+  writes are ignored.
 - **Uninitialized reads** return 0.
 - The returned `IntMap` contains only words that were written during execution (plus the
   initial load), so absent entries are implicitly 0.
@@ -630,11 +640,21 @@ The runtime library lives in [lib/](lib/):
   (unsigned and signed), indirect load/store (`ld`/`st`), subroutine call/return, stack,
   bitwise (`not` inline; `and`/`or`/`xor`/`shl`/`shr`/`sar` wrappers), division wrappers
   (`div`/`mod`/`divmod`/`idiv`/`imod`/`idivmod`), and I/O.
+- [`lib/stack.s`](lib/stack.s) — STC data and return stacks (`dstk`/`rstk`), generic
+  `push`/`pop`/`peek` macros over any pointer cell, Forth-style stack words
+  (`dup`/`drop`/`swap`/`over`/`rot`), and the `enter`/`rets` calling discipline. See §7.1.
 - [`lib/arith.s`](lib/arith.s) — `udivmod` and `idivmod` subroutines: 32-iteration binary
   long-division with O(1) instruction count regardless of input magnitude.
 - [`lib/bits.s`](lib/bits.s) — bitwise subroutines (`lband`, `lbor`, `lbxor`) and shift
   subroutines (`lshl`, `lshr`, `lsar`): 32-iteration bit loops. `not` is not a subroutine —
   it expands to a single ULQ instruction (`neg1 - x`).
+- [`lib/putc.s`](lib/putc.s) — `putc` leaf subroutine: send one byte from `pchr` to the UART.
+- [`lib/puts.s`](lib/puts.s) — `puts` non-leaf subroutine: send a null-terminated string at `pptr`.
+- [`lib/itoa.s`](lib/itoa.s) — `itoa` non-leaf subroutine: convert `pmv` into the shared digit buffer.
+- [`lib/putdigs.s`](lib/putdigs.s) — `putdigs` non-leaf subroutine: emit the digit buffer in MSB-first order, ending in newline.
+- [`lib/char.s`](lib/char.s) — character-classification macros: `is_digit`, `is_hex`, `is_ws`, `to_upper`.
+- [`lib/hex.s`](lib/hex.s) — `puthex32` (emit 8 hex digits) and `gethex_word` (parse a hex word from `linebuf`).
+- [`lib/line.s`](lib/line.s) — line-buffered UART input: `readline`, `skip_ws`, `peek_ch`, `get_ch`.
 - [`lib/subs.s`](lib/subs.s) — pulls in `putc`, `itoa`, `puts`, `mul`, `arith`, `bits` leaf routines.
 
 Annotated demonstration programs live in [demos/](demos/), each one starting with
@@ -653,6 +673,7 @@ Annotated demonstration programs live in [demos/](demos/), each one starting wit
 | [09_rpn_stc.s](demos/09_rpn_stc.s) | RPN calculator rewritten in STC style; inline literals |
 | [10_fib.s](demos/10_fib.s) | Recursive Fibonacci using the data stack as a save area |
 | [11_bubblesort.s](demos/11_bubblesort.s) | Bubble sort with pointer arithmetic (indirect load/store) |
+| [12_monitor.s](demos/12_monitor.s) | Interactive machine-language monitor (memory dump, disasm, load, write, fill, copy, sum, run) over UART |
 
 For the patterns these demos illustrate — and how to compose them into larger programs
 without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
@@ -666,10 +687,14 @@ save their own return address to a software return stack on entry, restore it on
 and the data stack carries argument and result values.
 
 **Memory layout** (two independent stacks, both configurable):
-- Data stack (`dstk`): pointer at address `0x25`, top `0xBFF` by default, grows downward into `0x800..0xBFF`.
-- Return stack (`rstk`): pointer at address `0x26`, top `0xFFF` by default, grows downward into `0xC00..0xFFF`.
+- Data stack (`dstk`): pointer at address `0x25`, top `0x10FFF` by default, grows downward into `0x10000..0x10FFF` (4 KW).
+- Return stack (`rstk`): pointer at address `0x26`, top `0x11FFF` by default, grows downward into `0x11000..0x11FFF` (4 KW).
 
-Override either default with `%define DSTACK_TOP`/`%define RSTACK_TOP` *before* `%include "../lib/stack.s"`.
+Override either default with `%define DSTACK_TOP`/`%define RSTACK_TOP` *before*
+`%include "../lib/stack.s"`. The two defaults are independent — the preprocessor's
+`%define` substitution is single-pass, so `RSTACK_TOP` cannot derive its default from
+`DSTACK_TOP` via an expression. If you override `DSTACK_TOP`, override `RSTACK_TOP` too if
+you want to preserve a specific spatial relationship between the two stacks.
 
 **Macros provided:**
 
@@ -694,6 +719,20 @@ pop  rstk, ra           ; (done internally by rets)
 
 Any named cell or litpool literal works as the value argument; any pointer cell works as
 the stack argument, so the same code pattern generalises to an arbitrary number of stacks.
+
+**Forth-style stack words** (in `lib/stack.s`, generic over the stack-pointer cell):
+
+| Macro | Stack effect | Cost |
+|---|---|---|
+| `dup  stk` | `( a -- a a )` | 7 instructions (peek + push) |
+| `drop stk` | `( a -- )` | 1 instruction (inc stk) |
+| `swap stk` | `( a b -- b a )` | 12 instructions (pop + pop + push + push) |
+| `over stk` | `( a b -- a b a )` | 7 instructions (addr-compute + `ld` + push) |
+| `rot  stk` | `( a b c -- b c a )` | 18 instructions (3 pops + 3 pushes) |
+
+These macros share dedicated scratch cells `stk_t0`, `stk_t1`, `stk_t2` (at addresses
+`0x38..0x3A`, claimed by `lib/stack.s` from the reserved scratch region) and never touch
+`tmp1`/`tmp2`/`tmps`, so they are safe to interleave with other macros.
 
 **Call/return contract:**
 

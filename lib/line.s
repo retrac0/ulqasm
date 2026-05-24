@@ -15,7 +15,7 @@
 ;   linelen   -- number of bytes in linebuf (excluding the null)
 ;   linepos   -- parse cursor into linebuf
 ;   lineof    -- set to 1 by readline on EOF with empty buffer
-;   linera    -- saved ra (readline / skip_ws are non-leaf)
+;   linera    -- saved ra (readline is non-leaf; skip_ws is leaf)
 
 linebuf: .fill 128, 0
 linelen: .word 0
@@ -60,11 +60,10 @@ rl_ret:
     zero, zero, zero, 0
 
 ; skip_ws -- advance linepos while linebuf[linepos] is a whitespace byte.
-; Stops at the null terminator. Leaf-callable (no internal calls beyond
-; the macro-expanded is_ws).
+; Stops at the null terminator. Leaf-callable (no internal calls; is_ws
+; expands inline). Returns through `ra` via `retl`.
 
 skip_ws:
-    swra, ra, zero
 sw_loop:
     add padr, [linebuf], linepos
     sw_ld+1, padr, zero
@@ -76,12 +75,8 @@ sw_ld:
     inc linepos
     jmp sw_loop
 sw_done:
-    ra, swra, zero
-    sw_ret+3, ra, zero, sw_ret
-sw_ret:
-    zero, zero, zero, 0
+    retl
 
-swra:   .word 0
 swf:    .word 0
 
 ; peek_ch dst -- dst = linebuf[linepos], without advancing the cursor.

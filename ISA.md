@@ -107,11 +107,12 @@ core.s):
 
 | Range | Use |
 |-------|-----|
-| `0x00..0x2F` | Runtime cells (zero, neg1, one, tmp1, tmp2, ra, sp, library helpers) |
-| `0x30..0x3F` | Per-program data |
-| `0x40..` | Code |
-| `0x400..0x7FF` | Stack (sp starts at 0x7FF, grows down) |
-| `0xC00..0xBFF` | Return stack (rsp), if using the [stack.s](lib/stack.s) layer |
+| `0x00..0x3F` | Runtime cells (zero, neg1, one, tmp1, tmp2, ra, sp, library helpers; reserved for core.s + stack.s) |
+| `0x40..0x7F` | Per-program data |
+| `0x80..` | Code (program code, then library routines included via lib/subs.s) |
+| `0x400..0x7FF` | Leaf-level data stack (`sp` from core.s, starts at 0x7FF, grows down) |
+| `0x10000..0x10FFF` | STC data stack (`dstk` from stack.s, top 0x10FFF, grows down) |
+| `0x11000..0x11FFF` | STC return stack (`rstk` from stack.s, top 0x11FFF, grows down) |
 
 ---
 
@@ -641,13 +642,14 @@ every demo would have triplicated trampolines.
 Use `.org` to keep data, code, and stack on disjoint pages so address arithmetic is local
 and obvious. The convention in `lib/core.s`:
 
-- `0x00..0x3F` — library cells (runtime data, scratch, division/bitwise routine state)
+- `0x00..0x3F` — library cells (runtime data, scratch, division/bitwise routine state;
+  `lib/stack.s` claims `0x25..0x26` and `0x38..0x3A` from this region when included)
 - `0x40..0x7F` — per-program cells
 - `0x80..` — code (universal; library routines included via `lib/subs.s`
   continue here after the program's `halt`)
-- `0x400..0x7FF` — data stack (`sp` from core.s, starts at `0x7FF`, grows down)
-- `0x800..0xBFF` — STC data stack (`dstk` from stack.s)
-- `0xC00..0xFFF` — STC return stack (`rstk` from stack.s)
+- `0x400..0x7FF` — leaf-level data stack (`sp` from core.s, starts at `0x7FF`, grows down)
+- `0x10000..0x10FFF` — STC data stack (`dstk` from stack.s, default top `0x10FFF`)
+- `0x11000..0x11FFF` — STC return stack (`rstk` from stack.s, default top `0x11FFF`)
 
 A new demo following this layout starts predictably:
 
@@ -675,13 +677,23 @@ discipline becomes natural. The [lib/stack.s](lib/stack.s) layer provides exactl
 | `call target` | One-instruction leaf call to `target` (writes ra, branches). |
 | `enter` | Word prologue: push ra onto the return stack. |
 | `rets` | Word epilogue: pop ra and jump through it. |
-| `dpush val` | Push `mem[val]` onto the data stack. |
-| `dpop dest` | Pop top of data stack into `dest`. |
-| `dpeek dest` | Copy top of data stack to `dest` without popping. |
-| `dpushlit literal` | Push an immediate constant or label address. |
+| `push stk, val` | Push `mem[val]` onto the stack named by pointer cell `stk`. |
+| `pop  stk, dest` | Pop top of `stk` into `dest`. |
+| `peek stk, dest` | Copy top of `stk` to `dest` without popping. |
+| `push stk, [42]` | Push the literal 42 (the litpool `[…]` form works as the value). |
+| `dup  stk` | `( a -- a a )`        Duplicate top. |
+| `drop stk` | `( a -- )`            Discard top. |
+| `swap stk` | `( a b -- b a )`      Swap top two. |
+| `over stk` | `( a b -- a b a )`    Copy 2nd-from-top to top. |
+| `rot  stk` | `( a b c -- b c a )`  Rotate top three. |
 
-The data stack reuses `sp` from core.s; the return stack uses a new pointer `rsp` (default
-0xBFF). Every word in this discipline obeys the same shape:
+All stack macros take the stack-pointer cell as their first argument, so the same
+vocabulary works on multiple independent stacks. The library defines two by default:
+`dstk` (the data stack, default top `0x10FFF`) and `rstk` (the return stack, default top
+`0x11FFF`). Both ranges are configurable via `%define DSTACK_TOP` / `%define RSTACK_TOP`
+before `%include "../lib/stack.s"`.
+
+Every word in this discipline obeys the same shape:
 
 ```asm
 my_word:
@@ -701,29 +713,33 @@ cell, and `enter` immediately pushes that cell onto the return stack, **calls ne
 naturally to any depth**. The return stack does the bookkeeping that the single `ra`
 register cannot.
 
+**Hidden `ra` clobber.** Several library wrappers (`mul`, `div`/`mod`, `print`,
+`uart_put` via `putc`, …) do an internal `call` to a leaf subroutine and therefore
+overwrite `ra`. Any word that uses such a macro must use `enter`/`rets` even if it
+contains no explicit `call`; using `retl` would jump through a stale `ra`.
+
 ### The full demo
 
 [demos/08_stc.s](demos/08_stc.s) shows the discipline in action:
 
 ```asm
 main:
-    dpushlit 5
-    dpushlit 7
+    push dstk, [5]
+    push dstk, [7]
     call add_word
     call print_word
     halt
 
-add_word:                  ; ( a b -- a+b )
-    enter
-    dpop a
-    dpop b
-    add sum, a, b
-    dpush sum
-    rets
+add_word:                  ; ( a b -- a+b )  leaf
+    pop  dstk, a
+    pop  dstk, b
+    add  sum, a, b
+    push dstk, sum
+    retl
 
-print_word:                ; ( n -- )
+print_word:                ; ( n -- )  non-leaf: print clobbers ra
     enter
-    dpop a
+    pop  dstk, a
     print a
     rets
 ```
@@ -731,18 +747,22 @@ print_word:                ; ( n -- )
 The comments in parentheses are Forth-style "stack effect" annotations: the data stack
 before `--` and after. Reading the demo top to bottom, the program does what its surface
 syntax says — there is no spaghetti even though every line underneath is several ULQ
-instructions of indirection and self-modification.
+instructions of indirection and self-modification. Note that `add_word` makes no internal
+call and uses `retl` (leaf return), while `print_word` calls `print` (which clobbers `ra`)
+and therefore uses `enter`/`rets`.
 
 ### Why this works on a no-indirection machine
 
 Each piece of the discipline collapses to ideas from the earlier sections:
 
 - `call` is the negative-return-address trick (§7) wrapped in a macro.
-- `enter` is `push rsp, ra` — that is, indirect-store through `rsp` (§6).
-- `rets` is `pop rsp, ra` followed by the patched-jump idiom (§7).
-- `dpush`/`dpop`/`dpeek` are the stack macros over `sp` (§6).
+- `enter` is `push rstk, ra` — that is, indirect-store through `rstk` (§6).
+- `rets` is `pop rstk, ra` followed by the patched-jump idiom (§7).
+- `push`/`pop`/`peek` over `dstk` are the stack macros from §6.
+- `dup`/`drop`/`swap`/`over`/`rot` compose `push`/`pop`/`peek` (and one direct
+  address-arithmetic step for `over`) using dedicated `stk_t0..stk_t2` scratch cells.
 
-Self-modifying trampolines are invisible to the writer of a `add_word`; they are doing
+Self-modifying trampolines are invisible to the writer of `add_word`; they are doing
 all the work, but each level of abstraction encapsulates the one below.
 
 ### Limits
@@ -865,14 +885,14 @@ For deeper examples in the same style, walk through the demos in order:
 | bge A, B, tgt | 1 | `ble` with swapped operands (unsigned ≥) |
 | bz X, tgt | 1 | `tmp1, X, zero, tgt` |
 | bgt A, B, tgt | 2 | `ble` skip, then `jmp` (unsigned >) |
-| beq A, B, tgt | 2 | two `ble`s, both directions |
 | bnz X, tgt | 2 | `ble` skip, then `jmp` |
-| blt A, B, tgt | 3 | strict unsigned less-than |
-| bne A, B, tgt | 3 | strict inequality |
-| bles A, B, tgt | 5 | sign-bias setup + `ble` (signed ≤) |
-| bges A, B, tgt | 5 | sign-bias setup + `bge` (signed ≥) |
-| bgts A, B, tgt | 6 | sign-bias setup + `bgt` (signed >) |
-| blts A, B, tgt | 7 | sign-bias setup + `blt` (signed <) |
+| beq A, B, tgt | 3 | two `ble`s with intermediate skip |
+| blt A, B, tgt | 4 | strict unsigned less-than (skip + jmp + ble + jmp) |
+| bne A, B, tgt | 4 | strict inequality (skip + jmp + skip + jmp) |
+| bles A, B, tgt | 5 | sign-bias setup (4) + `ble` (signed ≤) |
+| bges A, B, tgt | 5 | sign-bias setup (4) + `bge` (signed ≥) |
+| bgts A, B, tgt | 6 | sign-bias setup (4) + `bgt` (signed >) |
+| blts A, B, tgt | 8 | sign-bias setup (4) + `blt` (signed <) |
 | halt | 1 | `HALT, zero, zero, 0` |
 
 ### Indirection, by cost
@@ -884,6 +904,18 @@ For deeper examples in the same style, walk through the demos in order:
 | push stk, val | 3 | patch + store + dec |
 | pop stk, dest | 3 | inc + patch + load |
 | peek stk, dest | 4 | inc + patch + load + dec |
+
+### Stack words (lib/stack.s)
+
+Generic over the stack-pointer cell; all use the shared `stk_t0..stk_t2` scratch cells.
+
+| Op | Cost | Effect |
+|----|------|--------|
+| `dup  stk` | 7 | `( a -- a a )`        peek + push |
+| `drop stk` | 1 | `( a -- )`            inc `stk` only |
+| `swap stk` | 12 | `( a b -- b a )`     pop + pop + push + push |
+| `over stk` | 7 | `( a b -- a b a )`   addr-compute + `ld` + push |
+| `rot  stk` | 18 | `( a b c -- b c a )` 3 pops + 3 pushes |
 
 ### Calls
 
@@ -901,19 +933,28 @@ For deeper examples in the same style, walk through the demos in order:
 | uart_put r | 1 | `UART, r, zero` |
 | uart_get r | 1 | `r, UART_IN, zero` |
 
-### Runtime cells in core.s
+### Runtime cells in core.s (and stack.s)
+
+Addresses are not part of the ABI — refer to cells by name. They are listed here only as
+an aid for reading memory dumps and listings.
 
 | Cell | Address | Holds | Used for |
 |------|---------|-------|----------|
-| `zero` | 0x00 | 0 | Pseudo-immediate 0 |
-| `neg1` | 0x08 | 0xFFFFFFFF | Pseudo-immediate −1 (`inc`) |
-| `one` | 0x09 | 1 | Pseudo-immediate 1 (`dec`) |
-| `tmp1`, `tmp2` | 0x0A–0x0B | scratch | Anonymous destinations |
-| `ra` | 0x0C | — | Return address register |
-| `sp` | 0x0D | 0x7FF | Leaf data-stack pointer |
-| `dstk` (stack.s) | 0x25 | 0xBFF | STC data-stack pointer |
-| `rstk` (stack.s) | 0x26 | 0xFFF | STC return-stack pointer |
+| `zero` | 0x00 | 0 | Pseudo-immediate 0; also the 4-word boot trampoline (`zero..zero+3`) |
+| `neg1` | 0x04 | 0xFFFFFFFF | Pseudo-immediate −1 (`inc`) |
+| `one` | 0x05 | 1 | Pseudo-immediate 1 (`dec`) |
+| `tmp1`, `tmp2` | 0x06–0x07 | scratch | Anonymous destinations for macros |
+| `ra` | 0x08 | — | Return-address register |
+| `sp` | 0x09 | 0x7FF | Leaf-level data-stack pointer (independent of dstk/rstk) |
+| `lib_ascii_0`, `lib_ascii_space`, `lib_ascii_lf`, `lib_const_10` | 0x0A–0x0D | constants | Library ASCII / numeric constants |
+| `lib_digit_cnt`, `lib_digit0..lib_digit11`, `lib_digit_base` | 0x0E–0x1B | scratch | `itoa`/`putdigs` digit buffer (12 words + base) |
+| `lma`, `lmb`, `lmi`, `lmp` | 0x1C–0x1F | scratch | Multiplication I/O |
+| `pmv`, `pdig`, `pidx`, `pchr`, `padr` | 0x20–0x24 | scratch | Print/output scratch |
+| `dstk` (stack.s) | 0x25 | `DSTACK_TOP` (0x10FFF) | STC data-stack pointer |
+| `rstk` (stack.s) | 0x26 | `RSTACK_TOP` (0x11FFF) | STC return-stack pointer |
 | `sign_bias` | 0x27 | 0x80000000 | Signed-branch bias constant |
 | `tmps` | 0x28 | scratch | Signed-branch / inline-macro scratch |
-| `lba`–`lbt` | 0x29–0x2E | scratch | Bitwise subroutine I/O |
-| `lda`–`ldi` | 0x2F–0x33 | scratch | Division subroutine I/O |
+| `lba`, `lbb`, `lbr`, `lbc`, `lbm`, `lbt` | 0x29–0x2E | scratch | Bitwise subroutine I/O |
+| `lda`, `ldb`, `ldq`, `ldr`, `ldi` | 0x2F–0x33 | scratch | Division subroutine I/O |
+| `idsa`, `idsb`, `idra`, `lsra` | 0x34–0x37 | scratch | Private cells for `idivmod` and `lshr`/`lsar` |
+| `stk_t0`, `stk_t1`, `stk_t2` (stack.s) | 0x38–0x3A | scratch | Forth-style stack-word scratch (`dup`/`swap`/`over`/`rot`) |

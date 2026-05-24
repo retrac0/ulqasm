@@ -51,7 +51,9 @@ pchr:   .word 0
 padr:   .word 0
 
 ; 0x25, 0x26 are claimed by lib/stack.s (dstk, rstk) when included.
-; Skip them here so stack.s's .org lands at the expected place.
+; lib/stack.s also claims 0x38..0x3A (stk_t0..stk_t2) from the reserved
+; future-scratch region below.
+; Skip 0x25/0x26 here so stack.s's .org lands at the expected place.
 .org 0x27
 sign_bias: .word 0x80000000     ; for signed-compare / signed-branch bias trick
 tmps:      .word 0              ; scratch for multi-instr inline macros
@@ -79,7 +81,8 @@ idsb:   .word 0                 ; sign of divisor (idivmod)
 idra:   .word 0                 ; saved ra (idivmod)
 lsra:   .word 0                 ; saved ra (lshr / lsar)
 
-; 0x38..0x3F reserved for future routine scratch.
+; 0x38..0x3A claimed by lib/stack.s (stk_t0..stk_t2) when included.
+; 0x3B..0x3F reserved for future routine scratch.
 
 ; --- code section -----------------------------------------------------------
 .org 0x80
