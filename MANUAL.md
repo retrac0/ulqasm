@@ -674,6 +674,7 @@ Annotated demonstration programs live in [demos/](demos/), each one starting wit
 | [10_fib.s](demos/10_fib.s) | Recursive Fibonacci using the data stack as a save area |
 | [11_bubblesort.s](demos/11_bubblesort.s) | Bubble sort with pointer arithmetic (indirect load/store) |
 | [12_monitor.s](demos/12_monitor.s) | Interactive machine-language monitor (hex/decimal dump, disasm, load, write, string, fill, copy, test, sum, run) with prefix-abbreviated word commands over UART |
+| [13_lisp.s](demos/13_lisp.s) | A small symbolic Lisp interpreter: tagged-pointer cons cells, interned symbols, a recursive-descent reader, and a McCarthy-style `eval`/`apply` REPL over UART |
 
 For the patterns these demos illustrate — and how to compose them into larger programs
 without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
@@ -814,6 +815,60 @@ ld_j: val_a, 0, zero    ; val_a = mem[arr + j]
 
 See [demos/05_indirect.s](demos/05_indirect.s) for the basic idiom and
 [demos/11_bubblesort.s](demos/11_bubblesort.s) for a realistic application.
+
+### 7.3 A Symbolic Lisp Interpreter
+
+[demos/13_lisp.s](demos/13_lisp.s) is a self-contained McCarthy-style Lisp built
+entirely from the primitives above — STC words, the data stack as a recursion save
+area, indirect load/store, and UART line input. It is the largest single composition
+of the toolchain's idioms and a useful worked example of a heap-allocating,
+recursively-evaluating program.
+
+**Everything is symbolic.** The only object types are the *symbol*, the *cons cell*,
+and *nil* (the empty list). There are no numbers or other types. This keeps the reader
+trivial (no number parsing) and lets `eval` stay close to the textbook
+`eval`/`apply` pair.
+
+**Tagged-pointer object model.** Each object is one 32-bit word:
+
+| Object | Encoding | Test |
+|---|---|---|
+| `nil` | `0` | `bz x` |
+| symbol | address of its interned, null-terminated name in `SYMARENA` (high bit clear) | otherwise |
+| cons | (address of a 2-word `[car,cdr]` cell) `\| 0x80000000` | `bge x, sign_bias` (unsigned ≥ `0x80000000`) |
+
+The cons tag is exactly `sign_bias` (`0x80000000`), so tagging is `add`/`sub` against
+that runtime cell and the cons test reuses the unsigned `bge`. Symbols are *interned*
+(one copy per name), so `eq` is a single-word identity comparison — no string compare
+at runtime.
+
+**Heap layout** (all above the program image, below the stacks; reads of untouched
+cells return 0, so no zero-fill is emitted):
+- `SYMLIST` at `0x3000` — array of interned symbol addresses.
+- `SYMARENA` at `0x4000` — byte-per-word storage for symbol names.
+- cons heap at `0x8000..0xFFFF` — two words per cell, bumped by `cons`.
+
+**Pipeline.** A recursive-descent reader (`read_expr`/`read_list`/`read_atom`) parses
+one s-expression per input line from the shared `linebuf`, building cons structure on
+the heap; `eval`/`apply` (with `evlis`, `evcond`, `pairlis`, `assoc`) reduce it; and
+`print_obj` walks the result back out to the UART, handling proper lists and dotted
+pairs. Special forms: `quote` (with `'` shorthand), `atom`, `eq`, `car`, `cdr`,
+`cons`, `cond`, `lambda`, and `define`. A bare symbol evaluates to its environment
+binding if it has one, otherwise to itself, so unbound symbols act as self-quoting
+constants.
+
+```text
+(define member (lambda (x l)
+  (cond ((atom l) nil)
+        ((eq x (car l)) t)
+        (t (member x (cdr l))))))   => member
+(member 'c '(a b c d))              => t
+```
+
+The recursive evaluator keeps every value that must survive a nested `call` on the
+data stack (the environment is implicit in `cenv`, saved/restored only by `apply`),
+which is the same save-area discipline as [demos/10_fib.s](demos/10_fib.s) scaled up
+to a mutually recursive evaluator.
 
 ---
 

@@ -203,6 +203,7 @@ main =
       , testGroup "sim"        simTests
       , testGroup "lib"        libTests
       , testGroup "monitor"    monitorTests
+      , testGroup "lisp"       lispTests
       , testGroup "sim-ext"    simExtTests
       , testGroup "listing"    listingTests
       ]
@@ -940,6 +941,63 @@ monitorTests =
       assertDemoIO "demos/12_monitor.s" 2000000
         ":9000 6 6 4 9004\n:9004 6 6 5 9008\n:9008 0 0 0 8000\ndi 9000 c\nq\n"
         "ULQ monitor. ? for help.\n> > > > 00009000:  00000006 00000006 00000004 00009004*     (tmp1, tmp1, neg1, 0x00009004)\n00009004:  00000006 00000006 00000005 00009008*     (tmp1, tmp1, one, 0x00009008)\n00009008:  00000000 00000000 00000000 00008000      (zero, zero, zero, 0x00008000)\n> "
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Lisp interpreter tests (demos/13_lisp.s)
+-- ---------------------------------------------------------------------------
+
+lispTests :: [TestTree]
+lispTests =
+  [ testCase "lisp: quote returns its argument unevaluated" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(quote (a b c))\n" "(a b c)\n"
+  , testCase "lisp: quote shorthand" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "'(a b c)\n" "(a b c)\n"
+  , testCase "lisp: car" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(car '(a b c))\n" "a\n"
+  , testCase "lisp: cdr" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(cdr '(a b c))\n" "(b c)\n"
+  , testCase "lisp: cons builds a list" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(cons 'x '(y z))\n" "(x y z)\n"
+  , testCase "lisp: cons builds a dotted pair" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(cons 'a 'b)\n" "(a . b)\n"
+  , testCase "lisp: eq is identity on interned symbols" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(eq 'a 'a)\n(eq 'a 'b)\n" "t\nnil\n"
+  , testCase "lisp: eq distinguishes distinct cons cells" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(eq '(a) '(a))\n" "nil\n"
+  , testCase "lisp: atom" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "(atom 'a)\n(atom '(a))\n" "t\nnil\n"
+  , testCase "lisp: empty list reads and prints as nil" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "()\n" "nil\n"
+  , testCase "lisp: cond picks the first true clause" $
+      assertDemoIO "demos/13_lisp.s" 5000000
+        "(cond ((atom '(x)) 'no) (t 'yes))\n" "yes\n"
+  , testCase "lisp: define and apply a lambda" $
+      assertDemoIO "demos/13_lisp.s" 5000000
+        "(define id (lambda (x) x))\n(id 'hello)\n" "id\nhello\n"
+  , testCase "lisp: multi-argument lambda" $
+      assertDemoIO "demos/13_lisp.s" 5000000
+        "(define mk (lambda (a b) (cons a b)))\n(mk 'x 'y)\n" "mk\n(x . y)\n"
+  , testCase "lisp: recursive member" $
+      assertDemoIO "demos/13_lisp.s" 20000000
+        ("(define member (lambda (x l) (cond ((atom l) nil)"
+          ++ " ((eq x (car l)) t) (t (member x (cdr l))))))\n"
+          ++ "(member 'c '(a b c d))\n(member 'z '(a b c d))\n")
+        "member\nt\nnil\n"
+  , testCase "lisp: recursive append" $
+      assertDemoIO "demos/13_lisp.s" 20000000
+        ("(define append (lambda (a b) (cond ((atom a) b)"
+          ++ " (t (cons (car a) (append (cdr a) b))))))\n"
+          ++ "(append '(a b) '(c d))\n")
+        "append\n(a b c d)\n"
+  , testCase "lisp: tail-recursive reverse" $
+      assertDemoIO "demos/13_lisp.s" 20000000
+        ("(define rev (lambda (l acc) (cond ((atom l) acc)"
+          ++ " (t (rev (cdr l) (cons (car l) acc))))))\n"
+          ++ "(rev '(a b c) ())\n")
+        "rev\n(c b a)\n"
+  , testCase "lisp: blank line reprompts silently, EOF halts" $
+      assertDemoIO "demos/13_lisp.s" 5000000 "'a\n\n'b\n" "a\nb\n"
   ]
 
 -- ---------------------------------------------------------------------------
