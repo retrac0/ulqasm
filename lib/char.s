@@ -15,6 +15,21 @@ no_lbl:
 done_lbl:
 %endm
 
+; is_alpha dst, ch -- dst = 1 if ch is 'A'..'Z' or 'a'..'z', else 0.
+%macro is_alpha dst, ch
+    %gensym yes_lbl, no_lbl, done_lbl
+    blt ch, ['A'], no_lbl
+    ble ch, ['Z'], yes_lbl
+    blt ch, ['a'], no_lbl
+    bgt ch, ['z'], no_lbl
+yes_lbl:
+    dst, one, zero
+    jmp done_lbl
+no_lbl:
+    dst, zero, zero
+done_lbl:
+%endm
+
 ; is_hex dst, ch -- dst = 1 if ch is '0'..'9', 'A'..'F', or 'a'..'f', else 0.
 %macro is_hex dst, ch
     %gensym yes_lbl, no_lbl, done_lbl

@@ -673,7 +673,7 @@ Annotated demonstration programs live in [demos/](demos/), each one starting wit
 | [09_rpn_stc.s](demos/09_rpn_stc.s) | RPN calculator rewritten in STC style; inline literals |
 | [10_fib.s](demos/10_fib.s) | Recursive Fibonacci using the data stack as a save area |
 | [11_bubblesort.s](demos/11_bubblesort.s) | Bubble sort with pointer arithmetic (indirect load/store) |
-| [12_monitor.s](demos/12_monitor.s) | Interactive machine-language monitor (memory dump, disasm, load, write, fill, copy, sum, run) over UART |
+| [12_monitor.s](demos/12_monitor.s) | Interactive machine-language monitor (hex/decimal dump, disasm, load, write, string, fill, copy, test, sum, run) with prefix-abbreviated word commands over UART |
 
 For the patterns these demos illustrate — and how to compose them into larger programs
 without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
