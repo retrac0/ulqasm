@@ -19,9 +19,11 @@ import Data.List (foldl', nub, sortBy)
 import Data.Ord (comparing)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 
+import Ulqasm.Assemble.Litpool (litpoolPrefix, litpoolSectionName)
 import Ulqasm.Object
 import Ulqasm.Target (Target (..))
 
@@ -125,16 +127,10 @@ recordsToItems src = go []
 -- Literal pool dedup (in the @litpool@ section)
 ------------------------------------------------------------
 
--- | Name of the section the assembler emits literal-pool entries into.
-litpoolSectionName :: Text
-litpoolSectionName = "litpool"
-
--- | Reserved prefix for pool-slot symbols. Pool entries are recognized as
---   the run @ItemSym _ name LkWeak Nothing@ where @name@ starts with this
---   prefix, followed by exactly one @ItemWord@, optionally followed by one
---   @ItemReloc@.
-litpoolPrefix :: Text
-litpoolPrefix = "__lit_"
+-- Pool entries are recognized as the run @ItemSym _ name LkWeak Nothing@
+-- where @name@ starts with 'litpoolPrefix', followed by exactly one
+-- @ItemWord@, optionally followed by one @ItemReloc@. The section name and
+-- prefix constants are shared with the assembler via "Ulqasm.Assemble.Litpool".
 
 -- | Drop duplicate pool entries by name. Walks items in object-traversal
 --   order; for each pool group (sym + word + optional reloc), keeps the
@@ -176,11 +172,8 @@ linkObjectFiles tgt opts inputs = do
     , sec <- ofSections obj
     ]
 
-  let addPiece acc p =
-        let key = spName p
-            cur = M.findWithDefault [] key acc
-         in M.insert key (cur ++ [p]) acc
-      bySection = foldl' addPiece M.empty pieces
+  let -- foldr + prepend keeps pieces in input order without O(n^2) appends.
+      bySection = foldr (\p -> M.insertWith (++) (spName p) [p]) M.empty pieces
       secOrder = collectSectionOrder pieces
       bases = assignBases opts secOrder
 
@@ -215,8 +208,10 @@ linkObjectFiles tgt opts inputs = do
         if maxAddr < 0
           then []
           else
-            let zeros = replicate (maxAddr + 1) 0
-             in foldl (\xs (a, w) -> setAt xs a (w .&. wm)) zeros flatPairs
+            -- later writes win at a given address (fromList keeps the last),
+            -- matching the previous left-fold-of-setAt behaviour.
+            let im = IM.fromList [(a, w .&. wm) | (a, w) <- flatPairs]
+             in [IM.findWithDefault 0 a im | a <- [0 .. maxAddr]]
 
   let totalWords = length img
       litpool = extractLitpool (tWordMask tgt) finalLayouts symEnv placedSections
@@ -458,11 +453,6 @@ emitItem tgt base secNm symEnv (_, ItemReloc fp kind placeholder sym addend, off
   where _ = secNm  -- suppress unused warning
 
 ------------------------------------------------------------
-
-setAt :: [a] -> Int -> a -> [a]
-setAt xs i v = front ++ v : drop 1 back
-  where
-    (front, back) = splitAt i xs
 
 ------------------------------------------------------------
 -- Map file

@@ -16,7 +16,6 @@ module Ulqasm.Assemble.Preprocess (
 import Control.Exception (IOException, try)
 import System.IO.Error (isDoesNotExistError)
 import Control.Monad (foldM)
-import Data.List (foldl')
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -32,12 +31,18 @@ import Ulqasm.Assemble.Tokenize (splitTopComma)
 import Ulqasm.Assemble.Types
 
 stripComment :: Text -> Text
-stripComment t = T.pack (go False (T.unpack t))
+stripComment t =
+  case go False 0 of
+    Nothing -> t
+    Just i  -> T.take i t
   where
-    go _ "" = ""
-    go inStr ('"' : cs) = '"' : go (not inStr) cs
-    go False (';' : _) = ""
-    go inStr (c : cs) = c : go inStr cs
+    n = T.length t
+    go inStr i
+      | i >= n = Nothing
+      | otherwise = case T.index t i of
+          '"' -> go (not inStr) (i + 1)
+          ';' | not inStr -> Just i
+          _   -> go inStr (i + 1)
 
 resolvePath :: FilePath -> IO FilePath
 resolvePath p =
@@ -110,17 +115,21 @@ expandIncludes source mSrcPath seen incDirs =
         Just p -> Just <$> resolvePath p
       let srcDir = maybe "" takeDirectory absPath
           seen1 = maybe seen0 (\p -> Set.insert p seen0) absPath
-      foldM
-        (processLine absPath srcDir seen1)
-        (Right [])
-        (zip [1 ..] (T.lines src))
+      -- Accumulate lines reversed (cheap prepend) and flip to source order
+      -- once this file is fully processed.
+      res <-
+        foldM
+          (processLine absPath srcDir seen1)
+          (Right [])
+          (zip [1 ..] (T.lines src))
+      return (reverse <$> res)
 
     processLine absPath srcDir seen1 acc (lineno, raw) = case acc of
       Left e -> return (Left e)
       Right accLines -> do
         let line = T.strip (stripComment raw)
         case parseInclude line of
-          Nothing -> return $ Right (accLines ++ [RawLine (maybe "" id absPath) lineno raw])
+          Nothing -> return $ Right (RawLine (maybe "" id absPath) lineno raw : accLines)
           Just incRel -> do
             let rl = RawLine (maybe "" id absPath) lineno raw
             pathToOpen <- pickIncludePath srcDir (T.unpack incRel) incDirs
@@ -150,7 +159,9 @@ expandIncludes source mSrcPath seen incDirs =
                     sub <- go (Just pathToOpen) (Set.insert incResolved seen1) inner
                     case sub of
                       Left err -> return (Left err)
-                      Right subLines -> return $ Right (accLines ++ [rl] ++ subLines)
+                      -- subLines is in source order; accLines is reversed, so
+                      -- prepend the include block reversed.
+                      Right subLines -> return $ Right (reverse subLines ++ (rl : accLines))
 
 pickIncludePath :: FilePath -> FilePath -> [FilePath] -> IO FilePath
 pickIncludePath srcDir rel incDirs =
@@ -188,7 +199,9 @@ parseInclude line =
 collectMacroDefs :: [RawLine] -> Either AsmError ([RawLine], M.Map Text MacroDef)
 collectMacroDefs = go [] M.empty
   where
-    go acc mt [] = Right (acc, mt)
+    -- 'acc' is accumulated in reverse and flipped once at the end, so the
+    -- whole-stream walk avoids quadratic snoc.
+    go acc mt [] = Right (reverse acc, mt)
     go acc mt (rl : rls) =
       let line = T.strip (stripComment (rlText rl))
        in if "%macro" `T.isPrefixOf` line
@@ -196,7 +209,7 @@ collectMacroDefs = go [] M.empty
             else
               if line == "%endm"
                 then Left $ AsmError (rlPath rl) (rlLineNo rl) "unexpected %endm without matching %macro"
-                else go (acc ++ [rl]) mt rls
+                else go (rl : acc) mt rls
 
     parseMacro acc mt defRl rls line =
       let after' = T.strip (T.drop (T.length "%macro") line)
@@ -232,7 +245,7 @@ collectMacroDefs = go [] M.empty
     scanBody acc mt defRl rls name params =
       let defPath = rlPath defRl
           defLn = rlLineNo defRl
-          walk !bodyAcc !outAcc [] =
+          walk _ _ [] =
             Left $ AsmError defPath defLn $ "unterminated %macro '" <> name <> "': missing %endm"
           walk bodyAcc outAcc (brl : brls') =
             let bline = T.strip (stripComment (rlText brl))
@@ -242,7 +255,7 @@ collectMacroDefs = go [] M.empty
                     if bline == "%endm"
                       then
                         let mdef = MacroDef params bodyAcc defPath defLn
-                         in go (acc ++ outAcc ++ [brl]) (M.insert name mdef mt) brls'
+                         in go (reverse (outAcc ++ [brl]) ++ acc) (M.insert name mdef mt) brls'
                       else walk (bodyAcc ++ [brl]) (outAcc ++ [brl]) brls'
        in walk [] [defRl] rls
 

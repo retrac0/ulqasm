@@ -19,6 +19,7 @@ import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import qualified Data.Text as T
 
+import Ulqasm.Assemble.Ast (isDataDir, isInstrMnem)
 import Ulqasm.Assemble.Expr (evalExpr)
 import Ulqasm.Assemble.Preprocess (tokenizeLine)
 import Ulqasm.Assemble.Tokenize (splitTopComma)
@@ -138,23 +139,13 @@ processLine tgt (acc, st) sl =
           Right (sl {slText = newText} : acc, st')
         else Right (sl : acc, st)
 
+-- | A line whose operands may contain @[...]@ literals (i.e. an instruction).
 isSubstitutable :: Stmt -> Bool
-isSubstitutable stmt =
-  let m = T.toLower (stMnem stmt)
-  in not (T.null m) && m `notElem` nonInstrMnemonics
-
-nonInstrMnemonics :: [Text]
-nonInstrMnemonics =
-  [ ".section", ".org", ".global", ".globl", ".local", ".weak"
-  , ".word", ".fill", ".align", ".str", ".strz"
-  ]
-
-dataDirectiveMnemonics :: [Text]
-dataDirectiveMnemonics = [".word", ".fill", ".align", ".str", ".strz"]
+isSubstitutable = isInstrMnem . stMnem
 
 rejectBracketsInData :: Stmt -> Either AsmError ()
 rejectBracketsInData stmt
-  | T.toLower (stMnem stmt) `notElem` dataDirectiveMnemonics = Right ()
+  | not (isDataDir (stMnem stmt)) = Right ()
   | otherwise =
       let parts = splitTopComma (stOps stmt)
           startsBracket op = case T.uncons (T.strip op) of

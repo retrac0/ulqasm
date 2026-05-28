@@ -1,6 +1,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 module Main where
 
+import Control.Monad (when)
 import Data.List (isPrefixOf, stripPrefix)
 import Numeric (readDec, readHex, readOct)
 import qualified Data.Text as T
@@ -85,7 +86,3 @@ run opts = do
       writeBinary oisc32Target (optOutput opts) (lrWords lr)
       when (optList opts)        $ TIO.putStr (renderLinkMap lr)
       when (optDumpLitpool opts) $ TIO.putStr (renderLitpoolFromLink lr)
-
-when :: Monad m => Bool -> m () -> m ()
-when True  m = m
-when False _ = return ()

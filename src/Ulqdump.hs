@@ -8,6 +8,7 @@
 --   be disassembled as code (default: just 'text').
 module Main where
 
+import Control.Monad (when)
 import Data.List (isPrefixOf)
 import qualified Data.Set as Set
 import qualified Data.Text as T
@@ -69,10 +70,6 @@ main = do
 
 die :: String -> IO a
 die msg = hPutStrLn stderr ("ulqdump: " ++ msg) >> exitWith (ExitFailure 1)
-
-when :: Monad m => Bool -> m () -> m ()
-when True  m = m
-when False _ = return ()
 
 parseArgs :: [String] -> Opts -> Either String Opts
 parseArgs [] opts = Right opts

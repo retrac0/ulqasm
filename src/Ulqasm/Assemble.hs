@@ -32,6 +32,13 @@ import System.Directory (getCurrentDirectory)
 import System.FilePath (makeRelative)
 import Text.Printf (printf)
 
+import Ulqasm.Assemble.Ast (
+  Body (..),
+  Directive (..),
+  Insn (..),
+  Parsed (..),
+  classify,
+ )
 import Ulqasm.Assemble.Expr (evalExpr)
 import Ulqasm.Assemble.Preprocess (
   collectDefines,
@@ -46,7 +53,6 @@ import Ulqasm.Assemble.Preprocess (
   tokenizeLine,
  )
 import Ulqasm.Assemble.Litpool (LitKey (..), runLitpool)
-import Ulqasm.Assemble.Tokenize (splitTopComma)
 import Ulqasm.Assemble.Types
 import Ulqasm.Object
 import Ulqasm.Target (Target (..))
@@ -58,105 +64,98 @@ import Ulqasm.Target (Target (..))
 stringToUtf8' :: String -> [Word8]
 stringToUtf8' = BS.unpack . TE.encodeUtf8 . T.pack
 
-assignAddresses :: Target -> [SourceLine] -> Either AsmError ([Stmt], M.Map Text Int)
+-- | Tokenize, classify, and lay out every source line, assigning each
+--   statement its address and section. Address-counter directives (@.org@,
+--   @.align@) and the section directive are interpreted here; @.org@ emits no
+--   statement (matching the historical behaviour). All other statements
+--   advance the counter by 'sizeOf'.
+assignAddresses :: Target -> [SourceLine] -> Either AsmError ([Parsed], M.Map Text Int)
 assignAddresses tgt sls = go 0 "text" [] M.empty sls
   where
     wm = tWordMask tgt
-    go !_addr !_curSec stmts labels [] = Right (stmts, labels)
-    go !addr !curSec stmts labels (sl : rest) =
+    go !_addr !_curSec acc labels [] = Right (reverse acc, labels)
+    go !addr !curSec acc labels (sl : rest) =
       case tokenizeLine (slPath sl) (slLineNo sl) (slText sl) (slSourceIx sl) of
-        Nothing -> go addr curSec stmts labels rest
-        Just stmt0 ->
-          let mnem = stMnem stmt0
-           in if mnem == ".section"
-                then do
-                  let name = T.strip (stOps stmt0)
-                  if T.null name
-                    then Left $ AsmError (slPath sl) (slLineNo sl) ".section requires a section name"
-                    else do
-                      let stmt = stmt0 {stAddr = addr, stSection = name}
-                      go addr name (stmts ++ [stmt]) labels rest
-                else do
-                  let stmt = stmt0 {stAddr = addr, stSection = curSec}
-                  labels' <- foldM (addLabel (slPath sl) (slLineNo sl) addr) labels (stLabels stmt)
-                  if T.null mnem
-                    then go addr curSec (stmts ++ [stmt]) labels' rest
-                    else
-                      if mnem == ".org"
-                        then do
-                          when (T.null (T.strip (stOps stmt))) $
-                            Left $
-                              AsmError (slPath sl) (slLineNo sl) ".org requires an address"
-                          newAddr <-
-                            evalExpr wm (stOps stmt) labels' (slPath sl) (slLineNo sl)
-                          if newAddr < 0 || newAddr > wm
-                            then
-                              Left $
-                                AsmError (slPath sl) (slLineNo sl) $
-                                  ".org address " <> T.pack (show newAddr) <> " out of range (0.." <> T.pack (show wm) <> ")"
-                            else go newAddr curSec stmts labels' rest
-                        else
-                          if mnem == ".align"
-                            then do
-                              if T.null (T.strip (stOps stmt))
-                                then Left $ AsmError (slPath sl) (slLineNo sl) ".align requires an argument"
-                                else do
-                                  a <- evalExpr wm (T.strip (stOps stmt)) labels' (slPath sl) (slLineNo sl)
-                                  if a < 1
-                                    then
-                                      Left $
-                                        AsmError (slPath sl) (slLineNo sl) $
-                                          ".align argument " <> T.pack (show a) <> " must be >= 1"
-                                    else
-                                      let newAddr = (addr + a - 1) `div` a * a
-                                       in go newAddr curSec (stmts ++ [stmt]) labels' rest
-                            else
-                              if isLinkageDirective mnem
-                                then go addr curSec (stmts ++ [stmt]) labels' rest
-                                else do
-                                  d <- delta tgt mnem (stOps stmt) labels' (slPath sl) (slLineNo sl)
-                                  go (addr + d) curSec (stmts ++ [stmt]) labels' rest
+        Nothing -> go addr curSec acc labels rest
+        Just stmt0 -> do
+          parsed0 <- classify stmt0
+          case pBody parsed0 of
+            BDir (DSection rawName) -> do
+              let name = T.strip rawName
+              when (T.null name) $
+                Left $ AsmError fp ln ".section requires a section name"
+              let parsed = retag parsed0 addr name
+              go addr name (parsed : acc) labels rest
+            body -> do
+              let parsed = retag parsed0 addr curSec
+              labels' <- foldM (addLabel fp ln addr) labels (stLabels (pStmt parsed))
+              case body of
+                BDir (DOrg e) -> do
+                  when (T.null (T.strip e)) $
+                    Left $ AsmError fp ln ".org requires an address"
+                  newAddr <- evalExpr wm e labels' fp ln
+                  if newAddr < 0 || newAddr > wm
+                    then Left $ AsmError fp ln $
+                      ".org address " <> T.pack (show newAddr)
+                        <> " out of range (0.." <> T.pack (show wm) <> ")"
+                    else go newAddr curSec acc labels' rest  -- .org emits no statement
+                BDir (DAlign e) -> do
+                  let es = T.strip e
+                  when (T.null es) $ Left $ AsmError fp ln ".align requires an argument"
+                  a <- evalExpr wm es labels' fp ln
+                  when (a < 1) $ Left $ AsmError fp ln $
+                    ".align argument " <> T.pack (show a) <> " must be >= 1"
+                  let newAddr = (addr + a - 1) `div` a * a
+                  go newAddr curSec (parsed : acc) labels' rest
+                _ -> do
+                  d <- sizeOf tgt labels' parsed
+                  go (addr + d) curSec (parsed : acc) labels' rest
+      where
+        fp = slPath sl
+        ln = slLineNo sl
+
+    retag p addr sec =
+      p {pStmt = (pStmt p) {stAddr = addr, stSection = sec}}
 
     addLabel fp ln addr m l =
       if M.member l m
         then Left $ AsmError fp ln $ "duplicate label '" <> l <> "'"
         else Right (M.insert l addr m)
 
-delta :: Target -> Text -> Text -> M.Map Text Int -> FilePath -> Int -> Either AsmError Int
-delta tgt mnem ops labels fp ln =
-  let wm = tWordMask tgt
-   in case T.unpack mnem of
-        ".word" -> Right $ max 1 (length (splitComma ops))
-        ".str" -> do
-          s <- parseStringLiteral ops fp ln
-          Right $ length (stringToUtf8' s)
-        ".strz" -> do
-          s <- parseStringLiteral ops fp ln
-          Right $ 1 + length (stringToUtf8' s)
-        ".fill" ->
-          let countStr = T.strip $ fst $ T.break (== ',') ops
-           in if T.null countStr
-                then Left $ AsmError fp ln ".fill requires a count"
-                else do
-                  c <- evalExpr wm countStr labels fp ln
-                  if c < 0
-                    then Left $ AsmError fp ln $ ".fill count " <> T.pack (show c) <> " must be non-negative"
-                    else Right c
-        _ ->
-          case length (splitComma ops) of
-            0 -> Right 1
-            1 -> Left $ AsmError fp ln "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
-            2 -> Right (tInstrWords tgt)
-            3 -> Right (tInstrWords tgt)
-            _ -> Left $ AsmError fp ln "too many operands"
+-- | Number of words a statement advances the address counter. Only called for
+--   statements other than @.section@/@.org@/@.align@ (those are handled in
+--   'assignAddresses'). Errors here mirror the historical layout-time errors.
+sizeOf :: Target -> M.Map Text Int -> Parsed -> Either AsmError Int
+sizeOf tgt labels p = case pBody p of
+  BEmpty -> Right 0
+  BInsn (InsnRaw _) -> Right 1
+  BInsn Insn3 {} -> Right (tInstrWords tgt)
+  BInsn Insn4 {} -> Right (tInstrWords tgt)
+  BDir d -> case d of
+    DWord ops -> Right (max 1 (length ops))
+    DStr s -> length . stringToUtf8' <$> parseStringLiteral s fp ln
+    DStrz s -> (1 +) . length . stringToUtf8' <$> parseStringLiteral s fp ln
+    DFill ops -> case ops of
+      [] -> Left $ AsmError fp ln ".fill requires a count"
+      (countStr : _) -> do
+        c <- evalExpr (tWordMask tgt) countStr labels fp ln
+        if c < 0
+          then Left $ AsmError fp ln $ ".fill count " <> T.pack (show c) <> " must be non-negative"
+          else Right c
+    DLinkage {} -> Right 0
+    DSection {} -> Right 0  -- handled in assignAddresses
+    DOrg {} -> Right 0      -- handled in assignAddresses
+    DAlign {} -> Right 0    -- handled in assignAddresses
+  where
+    fp = stPath (pStmt p)
+    ln = stLine (pStmt p)
 
-splitComma :: Text -> [Text]
-splitComma = splitTopComma
-
-labelsFromStmts :: [Stmt] -> M.Map Text Int
+labelsFromStmts :: [Parsed] -> M.Map Text Int
 labelsFromStmts = foldl addLabels M.empty
   where
-    addLabels m s = foldl (\m' l -> M.insert l (stAddr s) m') m (stLabels s)
+    addLabels m p =
+      let s = pStmt p
+       in foldl (\m' l -> M.insert l (stAddr s) m') m (stLabels s)
 
 isSimpleLabel :: Text -> Bool
 isSimpleLabel t
@@ -168,30 +167,122 @@ isSimpleLabel t
     isAlpha c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
     isLabelChar c = isAlphaNum c || c == '_'
 
-linkageDirectiveSyms :: Text -> [Text]
-linkageDirectiveSyms =
-  filter (not . T.null) . map T.strip . T.splitOn ","
-
-linkageMapFromStmts :: [Stmt] -> M.Map Text Linkage
+linkageMapFromStmts :: [Parsed] -> M.Map Text Linkage
 linkageMapFromStmts = foldl apply M.empty
   where
-    apply m st =
-      let names = linkageDirectiveSyms (stOps st)
-       in case T.toLower (T.strip (stMnem st)) of
-            ".global" -> foldl (\m' n -> M.insert n LkGlobal m') m names
-            ".globl"  -> foldl (\m' n -> M.insert n LkGlobal m') m names -- alias for .global
-            ".local"  -> foldl (\m' n -> M.insert n LkLocal m') m names
-            ".weak"   -> foldl (\m' n -> M.insert n LkWeak m') m names
-            _ -> m
+    apply m p = case pBody p of
+      BDir (DLinkage lk names) -> foldl (\m' n -> M.insert n lk m') m names
+      _ -> m
 
-isLinkageDirective :: Text -> Bool
-isLinkageDirective m =
-  case T.toLower (T.strip m) of
-    ".global" -> True
-    ".globl"  -> True -- alias for .global
-    ".local"  -> True
-    ".weak"   -> True
-    _ -> False
+-- ---------------------------------------------------------------------------
+-- Lowering: one statement -> a list of pieces (words and relocations)
+-- ---------------------------------------------------------------------------
+
+-- | A lowered output unit: a literal word, or a relocation that patches the
+--   immediately-preceding word. The flat backend never produces 'PReloc'.
+data Piece = PWord !Int | PReloc !RelocKind !Text !Int
+
+-- | Which backend we are lowering for. They share the directive/instruction
+--   dispatch and differ only in how a single operand word is produced: the
+--   flat backend resolves symbols to values, the object backend emits
+--   relocations against a placeholder word.
+data Backend = Flat | Obj
+
+pieceWord :: Piece -> Maybe Int
+pieceWord (PWord w) = Just w
+pieceWord _ = Nothing
+
+-- | Lower one classified statement into pieces. Directive emission (.str /
+--   .strz / .fill / .align) is identical for both backends; only the operand
+--   words of .word and of instruction fields differ, controlled by 'Backend'.
+lower :: Target -> Backend -> M.Map Text Int -> Parsed -> Either AsmError [Piece]
+lower tgt be labels p = case pBody p of
+  BEmpty -> Right []
+  BDir d -> lowerDir d
+  BInsn i -> lowerInsn i
+  where
+    st = pStmt p
+    fp = stPath st
+    ln = stLine st
+    addr = stAddr st
+    wm = tWordMask tgt
+    labels' = M.insert "$" addr labels
+
+    lowerDir d = case d of
+      DSection {} -> Right []
+      DOrg {} -> Right []
+      DLinkage {} -> Right []
+      DWord ops -> do
+        when (null ops) $ Left $ AsmError fp ln ".word requires a value"
+        concat <$> mapM wordVal ops
+      DStr s -> map PWord <$> encStr fp ln s
+      DStrz s -> map PWord <$> encStrz fp ln s
+      DFill ops -> map PWord <$> encFill tgt fp ln ops labels'
+      DAlign ops -> map PWord <$> encAlign tgt addr fp ln ops labels'
+
+    lowerInsn i = case i of
+      InsnRaw dStr -> field dStr
+      Insn3 dStr a b -> do
+        ds <- field dStr
+        as <- field a
+        bs <- field b
+        Right (ds ++ as ++ bs ++ implicitN (addr + tInstrWords tgt))
+      Insn4 dStr a b n -> do
+        ds <- field dStr
+        as <- field a
+        bs <- field b
+        ns <- field n
+        Right (ds ++ as ++ bs ++ ns)
+
+    -- A single instruction field (d/a/b/n). Flat resolves to a value (masked
+    -- at storage time); object emits a placeholder plus an optional reloc.
+    field t = case be of
+      Flat -> (\v -> [PWord v]) <$> evalExpr wm (T.strip t) labels' fp ln
+      Obj -> objField wm labels' fp ln t
+
+    -- A single .word value. Flat masks the value; object emits a reloc for a
+    -- symbol (optionally with a signed addend) or a masked literal otherwise.
+    wordVal t = case be of
+      Flat -> (\v -> [PWord (v .&. wm)]) <$> evalExpr wm (T.strip t) labels' fp ln
+      Obj -> objWordVal wm labels' fp ln t
+
+    -- The implicit fall-through target n of a 3-field instruction.
+    implicitN n = case be of
+      Flat -> [PWord n]
+      Obj -> [PWord n, PReloc RkWordSelf "" 0]
+
+-- | Object-mode lowering of an instruction field: a bare label becomes a
+--   placeholder + absolute reloc, a @$@-bearing expression a self-reloc, and
+--   anything else a literal (unmasked, matching the historical emitter).
+objField :: Int -> M.Map Text Int -> FilePath -> Int -> Text -> Either AsmError [Piece]
+objField wm labels fp ln t =
+  let s = T.strip t
+   in if isSimpleLabel s
+        then Right [PWord 0, PReloc RkWord s 0]
+        else
+          if T.any (== '$') s
+            then do
+              w <- evalExpr wm s labels fp ln
+              Right [PWord (w .&. wm), PReloc RkWordSelf "" 0]
+            else (\w -> [PWord w]) <$> evalExpr wm s labels fp ln
+
+-- | Object-mode lowering of a @.word@ value. Like 'objField' but also accepts
+--   the @symbol +/- addend@ form and masks the literal fallback.
+objWordVal :: Int -> M.Map Text Int -> FilePath -> Int -> Text -> Either AsmError [Piece]
+objWordVal wm labels fp ln raw =
+  let v = T.strip raw
+   in if isSimpleLabel v
+        then Right [PWord 0, PReloc RkWord v 0]
+        else
+          if T.any (== '$') v
+            then do
+              w <- evalExpr wm v labels fp ln
+              Right [PWord (w .&. wm), PReloc RkWordSelf "" 0]
+            else case parseSymPlusAddend wm v fp ln of
+              Right (Just (sym, addend)) -> Right [PWord 0, PReloc RkWord sym addend]
+              _ -> do
+                w <- evalExpr wm v labels fp ln
+                Right [PWord (w .&. wm)]
 
 -- ---------------------------------------------------------------------------
 -- Encode (flat binary)
@@ -204,80 +295,27 @@ data ListingEntry = ListingEntry
   , leSection :: !Text
   }
 
-encodeProgram :: Target -> [Stmt] -> M.Map Text Int -> Either AsmError ([Int], [ListingEntry])
-encodeProgram tgt stmts labels = go IM.empty [] stmts
+encodeProgram :: Target -> [Parsed] -> M.Map Text Int -> Either AsmError ([Int], [ListingEntry])
+encodeProgram tgt parsed labels = do
+  (im, esRev) <- foldM step (IM.empty, []) parsed
+  let maxAddr = if IM.null im then -1 else fst (IM.findMax im)
+      arr
+        | maxAddr < 0 = []
+        | otherwise = [IM.findWithDefault 0 a im | a <- [0 .. maxAddr]]
+  Right (arr, reverse esRev)
   where
     wm = tWordMask tgt
-    go !im !es [] =
-      let maxAddr = if IM.null im then -1 else fst (IM.findMax im)
-          arr
-            | maxAddr < 0 = []
-            | otherwise = [IM.findWithDefault 0 a im | a <- [0 .. maxAddr]]
-       in Right (arr, es)
-    go im es (stmt : rest) = do
-      ws <- encodeStmt tgt stmt labels
-      let addr = stAddr stmt
-          sec = stSection stmt
+    step (im, esRev) p = do
+      pieces <- lower tgt Flat labels p
+      let ws = [w | Just w <- map pieceWord pieces]  -- flat: every piece is a word
+          st = pStmt p
+          addr = stAddr st
+          sec = stSection st
+          six = stSourceIx st
           wsM = zip [0 ..] ws
           im' = foldl (\m (i, w) -> IM.insert (addr + i) (w .&. wm) m) im wsM
-          es' = es ++ [ListingEntry (stSourceIx stmt) (addr + i) (w .&. wm) sec | (i, w) <- wsM]
-      go im' es' rest
-
-encodeStmt :: Target -> Stmt -> M.Map Text Int -> Either AsmError [Int]
-encodeStmt tgt stmt labels =
-  let mnem = stMnem stmt
-      opsStr = stOps stmt
-      ops = splitOps opsStr
-      fp = stPath stmt
-      ln = stLine stmt
-      addr = stAddr stmt
-   in if T.null mnem
-        then Right []
-        else encMnem tgt mnem ops opsStr fp ln addr labels
-
-encMnem :: Target -> Text -> [Text] -> Text -> FilePath -> Int -> Int -> M.Map Text Int -> Either AsmError [Int]
-encMnem tgt mnem _ops opsStr fp ln addr labels =
-  let wm = tWordMask tgt
-      labels' = M.insert "$" addr labels
-      ev t = evalExpr wm (T.strip t) labels' fp ln
-      dStr = T.dropWhileEnd (== ',') mnem
-      nImplicit = addr + tInstrWords tgt
-   in case T.toLower mnem of
-        ".word"    -> encWord tgt fp ln (splitOps opsStr) labels'
-        ".str"     -> encStr fp ln opsStr
-        ".strz"    -> encStrz fp ln opsStr
-        ".fill"    -> encFill tgt fp ln (splitOps opsStr) labels'
-        ".align"   -> encAlign tgt addr fp ln (splitOps opsStr) labels'
-        ".global"  -> Right []
-        ".globl"   -> Right []
-        ".local"   -> Right []
-        ".weak"    -> Right []
-        ".section" -> Right []
-        _ ->
-          case splitComma opsStr of
-            []        -> (:[]) <$> ev dStr
-            [_]       -> Left $ AsmError fp ln "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
-            [a, b]    -> do
-              d  <- ev dStr
-              av <- ev a
-              bv <- ev b
-              Right [d, av, bv, nImplicit]
-            [a, b, n] -> do
-              d  <- ev dStr
-              av <- ev a
-              bv <- ev b
-              nv <- ev n
-              Right [d, av, bv, nv]
-            _         -> Left $ AsmError fp ln "too many operands"
-
-splitOps :: Text -> [Text]
-splitOps = splitTopComma
-
-encWord :: Target -> FilePath -> Int -> [Text] -> M.Map Text Int -> Either AsmError [Int]
-encWord tgt fp ln ops labels = do
-  let wm = tWordMask tgt
-  when (null ops) $ Left $ AsmError fp ln ".word requires a value"
-  traverse (\v -> (.&. wm) <$> evalExpr wm v labels fp ln) ops
+          newEs = [ListingEntry six (addr + i) (w .&. wm) sec | (i, w) <- wsM]
+      Right (im', reverse newEs ++ esRev)
 
 encStr :: FilePath -> Int -> Text -> Either AsmError [Int]
 encStr fp ln opsStr = do
@@ -301,11 +339,10 @@ encFill tgt fp ln ops labels = do
       else Right 0
   Right (replicate count val)
 
-encAlign :: Target -> Int -> FilePath -> Int -> [Text] -> M.Map Text Int -> Either AsmError [Int]
-encAlign tgt addr fp ln ops labels = do
+encAlign :: Target -> Int -> FilePath -> Int -> Text -> M.Map Text Int -> Either AsmError [Int]
+encAlign tgt addr fp ln opsExpr labels = do
   let wm = tWordMask tgt
-  when (null ops) $ Left $ AsmError fp ln ".align requires an argument"
-  let opsStr = T.strip (head ops)
+      opsStr = T.strip opsExpr
   when (T.null opsStr) $ Left $ AsmError fp ln ".align requires an argument"
   a <- evalExpr wm opsStr labels fp ln
   when (a < 1) $ Left $ AsmError fp ln $ ".align argument " <> T.pack (show a) <> " must be >= 1"
@@ -318,17 +355,17 @@ encAlign tgt addr fp ln ops labels = do
 
 encodeToObject
   :: Target
-  -> [Stmt]
+  -> [Parsed]
   -> [RawLine]
   -> Either AsmError ObjectFile
-encodeToObject tgt stmts raws = do
-  let linkage = linkageMapFromStmts stmts
+encodeToObject tgt parsed raws = do
+  let linkage = linkageMapFromStmts parsed
       bySec =
         foldl
-          (\m st -> M.insertWith (flip (++)) (stSection st) [st] m)
+          (\m p -> M.insertWith (flip (++)) (stSection (pStmt p)) [p] m)
           M.empty
-          stmts
-      secNames = nub (map stSection stmts)
+          parsed
+      secNames = nub (map (stSection . pStmt) parsed)
   sectionList <-
     mapM
       ( \nm -> do
@@ -346,18 +383,19 @@ encodeToObject tgt stmts raws = do
       , ofSections = sectionList
       }
 
-normalizeSection :: [Stmt] -> [Stmt]
+normalizeSection :: [Parsed] -> [Parsed]
 normalizeSection [] = []
-normalizeSection ss =
-  let b = minimum (map stAddr ss)
-   in map (\s -> s {stAddr = stAddr s - b}) ss
+normalizeSection ps =
+  let b = minimum (map (stAddr . pStmt) ps)
+   in map (\p -> p {pStmt = (pStmt p) {stAddr = stAddr (pStmt p) - b}}) ps
 
-buildRecords :: Target -> [Stmt] -> M.Map Text Int -> M.Map Text Linkage -> Either AsmError [SecRecord]
-buildRecords tgt stmts labels linkage = go 0 Nothing [] stmts
+buildRecords :: Target -> [Parsed] -> M.Map Text Int -> M.Map Text Linkage -> Either AsmError [SecRecord]
+buildRecords tgt parsed labels linkage = go 0 Nothing [] parsed
   where
     go _ _ acc [] = Right (reverse acc)
-    go !cursor curLoc acc (st : rest) = do
-      let target = stAddr st
+    go !cursor curLoc acc (p : rest) = do
+      let st = pStmt p
+          target = stAddr st
           gap = target - cursor
           gapRecs = [RecZero gap | gap > 0]
           symRecs =
@@ -369,106 +407,19 @@ buildRecords tgt stmts labels linkage = go 0 Nothing [] stmts
             if T.null (stMnem st) || curLoc == Just loc
               then ([], curLoc)
               else ([RecLoc (fst loc) (snd loc)], Just loc)
-      (instrRecs, advance) <- emitStmt tgt st labels linkage
-      let acc' = reverse instrRecs
+      pieces <- lower tgt Obj labels p
+      let instrRecs = map pieceToRecord pieces
+          advance = length [() | Just _ <- map pieceWord pieces]
+          acc' = reverse instrRecs
                   ++ reverse locRecs
                   ++ reverse symRecs
                   ++ reverse gapRecs
                   ++ acc
       go (target + advance) curLoc' acc' rest
 
-emitStmt :: Target -> Stmt -> M.Map Text Int -> M.Map Text Linkage -> Either AsmError ([SecRecord], Int)
-emitStmt tgt st labels _ =
-  let mn = T.toLower (stMnem st)
-      fp = stPath st
-      ln = stLine st
-      addr = stAddr st
-      wm = tWordMask tgt
-      labels' = M.insert "$" addr labels
-      ev t = evalExpr wm (T.strip t) labels' fp ln
-      mkWord t =
-        let s = T.strip t
-        in if isSimpleLabel s
-             then Right [RecWord 0, RecReloc RkWord s 0]
-             else if T.any (== '$') s
-                    then do
-                      w <- ev s
-                      Right [RecWord (w .&. wm), RecReloc RkWordSelf "" 0]
-                    else (:[]) . RecWord <$> ev s
-   in case mn of
-        ""         -> Right ([], 0)
-        ".global"  -> Right ([], 0)
-        ".globl"   -> Right ([], 0)
-        ".local"   -> Right ([], 0)
-        ".weak"    -> Right ([], 0)
-        ".section" -> Right ([], 0)
-        ".word"    -> encodeDotWord tgt (splitOps (stOps st)) fp ln labels'
-        ".str"     -> do ws <- encStr fp ln (stOps st)
-                         Right (map RecWord ws, length ws)
-        ".strz"    -> do ws <- encStrz fp ln (stOps st)
-                         Right (map RecWord ws, length ws)
-        ".fill"    -> do ws <- encFill tgt fp ln (splitOps (stOps st)) labels'
-                         Right (map RecWord ws, length ws)
-        ".align"   -> do ws <- encAlign tgt addr fp ln (splitOps (stOps st)) labels'
-                         Right (map RecWord ws, length ws)
-        _ ->
-          let dStr   = T.dropWhileEnd (== ',') (stMnem st)
-              opsStr = stOps st
-              nImplicit = addr + tInstrWords tgt
-          in case splitComma opsStr of
-               [] -> do
-                 ws <- mkWord dStr
-                 Right (ws, 1)
-               [_] -> Left $ AsmError fp ln "instructions take 1, 3, or 4 fields (d [, a, b [, n]])"
-               [a, b] -> do
-                 dWs <- mkWord dStr
-                 aWs <- mkWord a
-                 bWs <- mkWord b
-                 let nWs = [RecWord nImplicit, RecReloc RkWordSelf "" 0]
-                 Right (dWs ++ aWs ++ bWs ++ nWs, tInstrWords tgt)
-               [a, b, n] -> do
-                 dWs <- mkWord dStr
-                 aWs <- mkWord a
-                 bWs <- mkWord b
-                 nWs <- mkWord n
-                 Right (dWs ++ aWs ++ bWs ++ nWs, tInstrWords tgt)
-               _ -> Left $ AsmError fp ln "too many operands"
-
-encodeDotWord
-  :: Target
-  -> [Text]
-  -> FilePath
-  -> Int
-  -> M.Map Text Int
-  -> Either AsmError ([SecRecord], Int)
-encodeDotWord tgt ops fp ln labels =
-  if any needsReloc (map T.strip ops)
-    then do
-      recs <- concat <$> mapM oneWord ops
-      Right (recs, length ops)
-    else do
-      ws <- encWord tgt fp ln ops labels
-      Right (map RecWord ws, length ops)
-  where
-    needsReloc v =
-      isSimpleLabel v || T.any (== '$') v
-        || case parseSymPlusAddend (tWordMask tgt) v fp ln of
-             Right (Just _) -> True
-             _              -> False
-    oneWord raw =
-      let v = T.strip raw
-       in if isSimpleLabel v
-            then Right [RecWord 0, RecReloc RkWord v 0]
-            else if T.any (== '$') v
-                   then do
-                     w <- evalExpr (tWordMask tgt) v labels fp ln
-                     Right [RecWord (w .&. tWordMask tgt), RecReloc RkWordSelf "" 0]
-                   else case parseSymPlusAddend (tWordMask tgt) v fp ln of
-                     Right (Just (sym, addend)) ->
-                       Right [RecWord 0, RecReloc RkWord sym addend]
-                     _ -> do
-                       w <- evalExpr (tWordMask tgt) v labels fp ln
-                       Right [RecWord (w .&. tWordMask tgt)]
+pieceToRecord :: Piece -> SecRecord
+pieceToRecord (PWord w) = RecWord w
+pieceToRecord (PReloc k sym addend) = RecReloc k sym addend
 
 -- | Recognize @symbol [+/- expr]@ in a @.word@ operand and return
 --   @(symbol, signed addend)@ so the emitter can write a relocation
@@ -519,7 +470,7 @@ preFrontend
   -> Either Text FilePath
   -> [FilePath]
   -> M.Map Text Text
-  -> IO (Either AsmError ([Stmt], M.Map Text Int, [RawLine], [(Text, LitKey)]))
+  -> IO (Either AsmError ([Parsed], M.Map Text Int, [RawLine], [(Text, LitKey)]))
 preFrontend tgt src incDirs cliDefines = do
   (source, mPath, seen) <- case src of
     Left text -> return (text, Nothing, Set.empty)

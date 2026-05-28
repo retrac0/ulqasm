@@ -1,6 +1,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 module Main where
 
+import Control.Monad (when)
 import Data.List (isPrefixOf)
 import Data.Maybe (fromMaybe)
 import qualified Data.Map.Strict as M
@@ -95,7 +96,3 @@ run opts = do
       when writeListing  $ TIO.putStr (renderTUListing result)
       when writeLitpool  $ do
         TIO.putStr (renderLitpoolFromAsm result)
-
-when :: Monad m => Bool -> m () -> m ()
-when True  m = m
-when False _ = return ()

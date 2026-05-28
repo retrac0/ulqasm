@@ -16,6 +16,7 @@ library
     Ulqasm.Sim
   other-modules:
     Ulqasm.Assemble.Types
+    Ulqasm.Assemble.Ast
     Ulqasm.Assemble.Expr
     Ulqasm.Assemble.Preprocess
     Ulqasm.Assemble.Tokenize
