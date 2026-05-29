@@ -29,19 +29,38 @@ import Ulqasm.Assemble.Expr (evalExpr)
 import Ulqasm.Assemble.Tokenize (splitTopComma)
 import Ulqasm.Assemble.Types
 
+-- | Lexical state while scanning for a comment: outside any literal, inside a
+--   @\"...\"@ string, or inside a @'...'@ character literal.
+data ScanMode = SNormal | SStr | SChar
+
+-- | Drop a trailing @;@ comment, but only when the @;@ is outside a string or
+--   character literal. Backslash escapes inside either literal are skipped, so
+--   a literal may legitimately contain @;@, @'@, @"@, or @\\@.
 stripComment :: Text -> Text
 stripComment t =
-  case go False 0 of
+  case go SNormal 0 of
     Nothing -> t
     Just i  -> T.take i t
   where
     n = T.length t
-    go inStr i
+    go mode i
       | i >= n = Nothing
-      | otherwise = case T.index t i of
-          '"' -> go (not inStr) (i + 1)
-          ';' | not inStr -> Just i
-          _   -> go inStr (i + 1)
+      | otherwise =
+          let c = T.index t i
+          in case mode of
+               SNormal -> case c of
+                 ';'  -> Just i
+                 '"'  -> go SStr (i + 1)
+                 '\'' -> go SChar (i + 1)
+                 _    -> go SNormal (i + 1)
+               SStr -> case c of
+                 '\\' -> go SStr (i + 2)   -- skip the escaped character
+                 '"'  -> go SNormal (i + 1)
+                 _    -> go SStr (i + 1)
+               SChar -> case c of
+                 '\\' -> go SChar (i + 2)  -- skip the escaped character
+                 '\'' -> go SNormal (i + 1)
+                 _    -> go SChar (i + 1)
 
 resolvePath :: FilePath -> IO FilePath
 resolvePath p =

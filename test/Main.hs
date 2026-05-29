@@ -389,6 +389,16 @@ charLitTests =
       assertWords ".word 'a' + 1" [98]
   , testCase "char literal inside [...] bracket" $
       assertWords "0, ['+'], 0" [0, 4, 0, 4, 43]
+  , testCase "semicolon char literal is not a comment" $
+      assertWords ".word ';'" [59]
+  , testCase "semicolon char literal keeps a trailing comment strippable" $
+      assertWords ".word ';' ; the ; character" [59]
+  , testCase "escaped-quote char literal with trailing comment" $
+      assertWords ".word '\\'' ; quote char" [39]
+  , testCase "double-quote char literal is not a string" $
+      assertWords ".word '\"'" [34]
+  , testCase "semicolon char literal inside [...] bracket" $
+      assertWords "0, [';'], 0" [0, 4, 0, 4, 59]
   , testCase "error: bare opening quote" $
       assertErr ".word '" "in ''': unterminated character literal"
   , testCase "error: missing closing quote" $
@@ -1127,6 +1137,24 @@ lispTypedTests =
         ("(define fact (lambda (n) (cond ((= n 0) 1)"
           ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n(fact 6)\n")
         "fact\n120\n720\n"
+  , testCase "typed: a type error aborts the form and the REPL continues" $
+      -- (+ 1 'a) is not a number; raise prints the message and unwinds to the
+      -- REPL top WITHOUT printing a result, then the next form evaluates fine.
+      assertDemoIO "lisp/lisp.s" 5000000
+        "(+ 1 (quote a))\n(+ 2 3)\n"
+        "ERR: not a number\n5\n"
+  , testCase "typed: applying a non-function raises and recovers" $
+      assertDemoIO "lisp/lisp.s" 5000000
+        "(define x 5)\n(x 1)\n(+ 2 3)\n"
+        "x\nERR: not a function\n5\n"
+  , testCase "typed: session is healthy after an error unwind" $
+      -- After an error mid-evaluation the stacks are reset, so a subsequent
+      -- deeply recursive computation still works (no stranded stack state).
+      assertDemoIO "lisp/lisp.s" 20000000
+        ("(* 2 (quote oops))\n"
+          ++ "(define fact (lambda (n) (cond ((= n 0) 1)"
+          ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n")
+        "ERR: not a number\nfact\n120\n"
   , testCase "typed: image fits below SYMLIST (layout guard)" $ do
       -- The interpreter + library is emitted upward from 0x200 and must stay
       -- below SYMLIST (0x3000), or it overwrites the runtime symbol table. The
