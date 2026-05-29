@@ -8,8 +8,8 @@
 eval:
     enter
     bz ex, ev_nil
-    bge ex, sign_bias, ev_cons
-    bge ex, fixtag, ev_self        ; fixnum: self-evaluating
+    bcons ex, ev_cons
+    bfixc ex, ev_self              ; fixnum: self-evaluating
     ; symbol: assoc(ex, cenv); self-evaluate if unbound
     ask, ex, zero
     asl, cenv, zero
@@ -32,13 +32,32 @@ ev_cons:
     arg1, ex, zero
     call cdr
     rst, rv, zero
+    ; --- operator dispatch ---------------------------------------------------
+    ; Two categories of builtin are dispatched here:
+    ;   * SPECIAL FORMS control evaluation of their own arguments and must see
+    ;     them unevaluated: quote, cond, lambda, define.
+    ;   * STRICT PRIMITIVES want their arguments already evaluated; each handler
+    ;     does that itself (1-arg ops via car+eval; 2-arg ops via eval2, plus
+    ;     untag2 for the fixnum ops): atom eq car cdr cons + - * / mod = < putc.
+    ; The beq chain is ordered by call frequency (hot ops first), not by
+    ; category, because this is the interpreter's hottest code.
+    ;
+    ; To add a primitive you touch four co-located sites; the macros keep each
+    ; to one line and the "image fits below SYMLIST" test guards code growth:
+    ;   1. strings.s   s_NAME:   .strz "name"
+    ;   2. data.s      sym_NAME: .word 0       (inside neither root nor scratch;
+    ;                                           it holds a symbol, an immediate)
+    ;   3. symbols.s   intern_sym sym_NAME, s_NAME   (BEFORE the usr_sym_min
+    ;                                                  freeze, or the fast path
+    ;                                                  will treat it as a user
+    ;                                                  name and never dispatch)
+    ;   4. eval.s      beq opp, sym_NAME, ev_NAME    + the ev_NAME handler
+    ;
     ; Fast path: every special-form symbol is interned before any user code
     ; runs, so they all sit below usr_sym_min. An operator at or above that
     ; boundary (a user-defined name) -- or any non-symbol -- is a function
     ; application, so we skip the whole dispatch chain for the common case.
     bge opp, usr_sym_min, ev_apply
-    ; Special forms, hottest first: arithmetic and comparison dominate the
-    ; inner loops of real programs, cond is next, then the structural forms.
     beq opp, sym_add,    ev_add
     beq opp, sym_sub,    ev_sub
     beq opp, sym_mul,    ev_mul
@@ -135,16 +154,14 @@ ev_add:
     call untag2
     bz numok, ev_numerr
     add nr, na, nb
-    and nr, nr, mask30
-    add rv, nr, fixtag
+    tag_fixnum rv, nr
     rets
 ev_sub:
     call eval2
     call untag2
     bz numok, ev_numerr
     sub nr, na, nb
-    and nr, nr, mask30
-    add rv, nr, fixtag
+    tag_fixnum rv, nr
     rets
 ev_mul:
     call eval2
@@ -172,8 +189,7 @@ ev_mul_go:
     beq msa, msb, ev_mul_store     ; like signs -> non-negative product
     neg nr, nr
 ev_mul_store:
-    and nr, nr, mask30
-    add rv, nr, fixtag
+    tag_fixnum rv, nr
     rets
 ev_div:
     call eval2
@@ -181,8 +197,7 @@ ev_div:
     bz numok, ev_numerr
     bz nb, ev_numerr               ; division by zero
     idiv nr, na, nb                ; signed, truncating toward zero
-    and nr, nr, mask30
-    add rv, nr, fixtag
+    tag_fixnum rv, nr
     rets
 ev_mod:
     call eval2
@@ -190,8 +205,7 @@ ev_mod:
     bz numok, ev_numerr
     bz nb, ev_numerr
     imod nr, na, nb                ; signed remainder (sign of dividend)
-    and nr, nr, mask30
-    add rv, nr, fixtag
+    tag_fixnum rv, nr
     rets
 ev_numeq:                          ; (= A B)
     call eval2
@@ -264,10 +278,8 @@ eval2:
 ; and plain add/sub/mul-of-low-bits all see the correct sign. Leaf.
 untag2:
     numok, zero, zero
-    blt arg1, fixtag, u2_no
-    bge arg1, sign_bias, u2_no
-    blt arg2, fixtag, u2_no
-    bge arg2, sign_bias, u2_no
+    bnfix arg1, u2_no
+    bnfix arg2, u2_no
     sub na, arg1, fixtag           ; na = 30-bit payload in [0, 2^30)
     blt na, fsign, u2_a_done       ; bit 29 clear -> non-negative, keep as-is
     sub na, na, fixtag             ; sign-extend: na -= 2^30

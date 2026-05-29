@@ -25,7 +25,7 @@ cons_do:
     st consp, arg1
     inc consp
     st consp, arg2
-    add rv, cons_free, sign_bias   ; tag (high bit set)
+    tag_cons rv, cons_free
     inc cons_free
     inc cons_free
     rets
@@ -34,17 +34,17 @@ cons_do:
 ; Immediates are returned unchanged; a cons is copied to to-space the first
 ; time it is seen and a forwarding pointer is left behind. Leaf.
 forward:
-    blt fwv, sign_bias, fw_imm     ; nil / symbol / fixnum: not moved
-    sub fwa, fwv, sign_bias        ; fwa = car-slot address of the old cell
+    bncons fwv, fw_imm             ; nil / symbol / fixnum: not moved
+    untag_cons fwa, fwv            ; fwa = car-slot address of the old cell
     ld fwc, fwa                    ; fwc = old car
-    blt fwc, sign_bias, fw_copy    ; car not a cons -> cell not yet forwarded
-    sub fwt, fwc, sign_bias
+    bncons fwc, fw_copy            ; car not a cons -> cell not yet forwarded
+    untag_cons fwt, fwc
     blt fwt, tospace, fw_copy      ; car points outside to-space -> not a marker
     bge fwt, tofence, fw_copy
     fwr, fwc, zero                 ; already forwarded: car IS the new pointer
     retl
 fw_copy:
-    add fwr, cons_free, sign_bias  ; new tagged pointer
+    tag_cons fwr, cons_free        ; new tagged pointer
     st cons_free, fwc              ; mem[free]   = old car
     sub fwx, fwa, neg1             ; fwx = old cdr address (fwa + 1)
     ld fwd, fwx

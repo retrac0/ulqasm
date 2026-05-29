@@ -1127,6 +1127,22 @@ lispTypedTests =
         ("(define fact (lambda (n) (cond ((= n 0) 1)"
           ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n(fact 6)\n")
         "fact\n120\n720\n"
+  , testCase "typed: image fits below SYMLIST (layout guard)" $ do
+      -- The interpreter + library is emitted upward from 0x200 and must stay
+      -- below SYMLIST (0x3000), or it overwrites the runtime symbol table. The
+      -- assembler has no %assert, so this is the build-time guard for it.
+      r <- assembleFile oisc32Target "lisp/lisp.s" ["demos"] M.empty
+      case r of
+        Left e -> assertFailure (T.unpack (formatAsmError e))
+        Right ar ->
+          let n = length (arWords ar)
+          in if n < 0x3000
+               then return ()
+               else assertFailure $
+                 "lisp image is " ++ show n ++ " words; it must stay below "
+                 ++ "SYMLIST (0x3000) or it collides with the runtime symbol "
+                 ++ "table. Raise SYMLIST/SYMARENA and the semispaces, or shrink "
+                 ++ "the code."
   , testCase "typed: putc emits raw characters" $
       -- Each top-level putc emits its byte, then the REPL prints its nil result.
       assertDemoIO "lisp/lisp.s" 5000000 "(putc 65)(putc 66)(putc 10)\n"

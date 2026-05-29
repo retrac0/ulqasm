@@ -14,7 +14,7 @@ repl_loop:
     call eval
     pox, rv, zero
     call print_obj
-    set pchr, [10]
+    set pchr, [CH_LF]
     call putc
     jmp repl_loop
 repl_quit:

@@ -5,6 +5,7 @@
 ;
 ;   data.s        interpreter state, GC bookkeeping, constants, the GC root
 ;                 block, and reader/printer scratch cells   (.org 0x40)
+;   types.s       the tag scheme as macros: type predicates + (de)constructors
 ;   repl.s        program entry: arm the heap, intern symbols, read/eval/print
 ;                 loop                                       (.org 0x200)
 ;   symbols.s     symbol interning (init_syms, intern, streq)
@@ -97,6 +98,35 @@
 ; the first time it is seen (leaving a forwarding pointer -- a "broken heart" --
 ; in the old car slot) and returns the existing copy on later visits; immediates
 ; (nil / symbol / fixnum) pass through untouched.
+;
+; ----------------------------------------------------------------------------
+; Calling conventions and invariants (read this before adding a routine):
+;
+;   * "Registers" are fixed global cells, not a frame. The shared ones are
+;     arg1 / arg2 (inputs), rv (result), and the per-phase cells named by
+;     prefix (ev* eval, as* assoc, pl*/p* pairlis, ...). A callee may clobber
+;     any cell it is documented to use, so a caller must copy anything it still
+;     needs out of those cells (or onto dstk) before calling.
+;
+;   * Leaf vs non-leaf. A routine that calls NOTHING ends with `retl` and may
+;     assume `ra` still holds its return address. A routine that calls anything
+;     must bracket itself with `enter` / `rets` (which save/restore `ra` on the
+;     return stack). Using `retl` after a nested call corrupts the return path.
+;
+;   * GC-safety (the load-bearing rule). `cons` may move every cons cell. So a
+;     value that must survive a `cons` (or anything that can reach `cons`:
+;     eval, evlis, pairlis, apply, the reader, ...) must be reachable from the
+;     root set during the call -- i.e. held in a cell inside [roots_lo,
+;     roots_end) (data.s) OR spilled onto dstk and reloaded afterward. Cells
+;     outside the root block (e.g. `ex`, numeric scratch) must NOT hold a live
+;     object across such a call. When adding an object-holding cell, put it in
+;     the root block; when adding an allocator caller, spill live values first.
+;
+;   * Type tests and (de)constructors go through the macros in types.s
+;     (bcons / bncons / bfixc / bnfix / tag_fixnum / tag_cons / untag_cons), so
+;     the tag scheme lives in one place.
+;
+; ----------------------------------------------------------------------------
 
 ; Enlarge the data/return stacks well past lib/stack.s's 4 KW defaults: the
 ; metacircular evaluator recurses deeply, and a too-small return stack will
@@ -115,7 +145,22 @@
 %define SEMISPACE1 0xC0000
 %define SEMISIZE   0x40000
 
+; Character codes used by the reader and printer (clearer than bare litpool
+; numbers like [40]). Substituted before litpool assignment, so e.g.
+; [CH_LPAREN] is identical to [40].
+%define CH_LF      10        ; '\n'
+%define CH_SPACE   32        ; ' '
+%define CH_QUOTE   39        ; '\''
+%define CH_LPAREN  40        ; '('
+%define CH_RPAREN  41        ; ')'
+%define CH_MINUS   45        ; '-'
+%define CH_DOT     46        ; '.'
+%define CH_0       48        ; '0'
+%define CH_9       57        ; '9'
+%define CH_SEMI    59        ; ';'
+
 %include "data.s"
+%include "types.s"
 %include "repl.s"
 %include "symbols.s"
 %include "gc.s"
@@ -126,3 +171,11 @@
 %include "strings.s"
 
 %include "../lib/subs.s"
+
+; --- Layout guard ----------------------------------------------------------
+; The assembled image (interpreter + library) is emitted upward from 0x200 and
+; must stay below SYMLIST (0x3000), or it collides with the runtime symbol
+; table the interpreter writes there. The assembler has no %assert directive,
+; so this invariant is checked by the test suite (see the "image fits below
+; SYMLIST" case in test/Main.hs), which fails if the binary outgrows 0x3000.
+; If that fires, raise SYMLIST/SYMARENA and the semispaces, or shrink the code.

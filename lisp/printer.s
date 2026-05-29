@@ -14,12 +14,8 @@ put_uint:
     pidx, lib_digit_cnt, zero
     dec pidx
 pu_loop:
-    mov pdig, pidx
-    tmp2, lib_digit_base, zero
-    add padr, tmp2, pdig
-    pu_ld+1, padr, zero
-pu_ld:
-    pdig, 0, zero
+    add padr, lib_digit_base, pidx ; &digit[pidx]
+    ld pdig, padr                  ; pdig = digit[pidx]
     add pchr, pdig, lib_ascii_0
     call putc
     beq pidx, zero, pu_done
@@ -35,15 +31,15 @@ pu_done:
 print_obj:
     enter
     bz pox, po_nil
-    bge pox, sign_bias, po_cons
-    bge pox, fixtag, po_fix        ; fixnum
+    bcons pox, po_cons
+    bfixc pox, po_fix              ; fixnum
     pptr, pox, zero                ; symbol: name address is the symbol
     call puts
     rets
 po_fix:
     sub pfv, pox, fixtag           ; 30-bit payload
     blt pfv, fsign, po_fix_mag     ; bit 29 clear -> non-negative
-    set pchr, [45]                 ; '-'
+    set pchr, [CH_MINUS]           ; '-'
     call putc
     neg pfv, pfv                   ; magnitude = (-payload) mod 2^30
     and pfv, pfv, mask30
@@ -55,7 +51,7 @@ po_nil:
     call puts
     rets
 po_cons:
-    set pchr, [40]                 ; '('
+    set pchr, [CH_LPAREN]          ; '('
     call putc
     pocur, pox, zero
 po_loop:
@@ -69,22 +65,22 @@ po_loop:
     call cdr
     pod, rv, zero
     bz pod, po_close
-    bge pod, sign_bias, po_more
-    set pchr, [32]                 ; improper list: " . "
+    bcons pod, po_more
+    set pchr, [CH_SPACE]           ; improper list: " . "
     call putc
-    set pchr, [46]
+    set pchr, [CH_DOT]
     call putc
-    set pchr, [32]
+    set pchr, [CH_SPACE]
     call putc
     pox, pod, zero
     call print_obj
     jmp po_close
 po_more:
-    set pchr, [32]                 ; ' '
+    set pchr, [CH_SPACE]           ; ' '
     call putc
     pocur, pod, zero
     jmp po_loop
 po_close:
-    set pchr, [41]                 ; ')'
+    set pchr, [CH_RPAREN]          ; ')'
     call putc
     rets

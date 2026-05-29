@@ -913,11 +913,13 @@ long-running one), it allocates into one of two semispaces and reclaims dead cel
 copying the live ones to the other half when the active half fills.
 
 It is split across modules, all `%include`d by the entry file [lisp/lisp.s](lisp/lisp.s):
-`data.s` (state, constants, the GC root block), `repl.s` (entry + read/eval/print loop),
-`symbols.s` (interning), `gc.s` (the allocator and collector), `primitives.s` (cons-cell
-access), `eval.s` (the evaluator, special forms, and fixnum arithmetic), `reader.s`,
-`printer.s`, and `strings.s`. Assemble it with `cd lisp && make` (or
-`ulqas lisp/lisp.s -o lisp.bin`).
+`data.s` (state, constants, the GC root block), `types.s` (the tag scheme as
+predicate/constructor macros, so the four object kinds are defined in one place),
+`repl.s` (entry + read/eval/print loop), `symbols.s` (interning), `gc.s` (the allocator
+and collector), `primitives.s` (cons-cell access), `eval.s` (the evaluator, special forms,
+and fixnum arithmetic), `reader.s`, `printer.s`, and `strings.s`. The `lisp.s` header
+documents the calling conventions and the GC-safety invariants that hold across these
+modules. Assemble it with `cd lisp && make` (or `ulqas lisp/lisp.s -o lisp.bin`).
 
 **The type set.** Every Lisp object is one 32-bit tagged word. The tags are chosen so
 the cheap tests of 13_protolisp survive unchanged and only cons cells are ever relocated:

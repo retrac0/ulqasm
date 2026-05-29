@@ -3,67 +3,40 @@
 ; Symbol interning
 ; ===========================================================================
 
+; intern_sym cell, strlbl -- intern the null-terminated string at label strlbl
+; and store the resulting symbol into `cell`. Collapses the three-line
+; "load name / intern / stash" idiom used all through init_syms.
+%macro intern_sym cell, strlbl
+    set nameptr, [strlbl]
+    call intern
+    cell, rv, zero
+%endm
+
 ; init_syms: intern the special-form / operator symbols and seed the global
-; env with (t . t) so that `t` self-evaluates.
+; env with (t . t) so that `t` self-evaluates. The order here also fixes the
+; addresses used by eval's usr_sym_min fast path: all of these land below the
+; freeze point set at the end, so they read as special forms, not user names.
 init_syms:
     enter
-    set nameptr, [s_quote]
-    call intern
-    sym_quote, rv, zero
-    set nameptr, [s_atom]
-    call intern
-    sym_atom, rv, zero
-    set nameptr, [s_eq]
-    call intern
-    sym_eq, rv, zero
-    set nameptr, [s_car]
-    call intern
-    sym_car, rv, zero
-    set nameptr, [s_cdr]
-    call intern
-    sym_cdr, rv, zero
-    set nameptr, [s_cons]
-    call intern
-    sym_cons, rv, zero
-    set nameptr, [s_cond]
-    call intern
-    sym_cond, rv, zero
-    set nameptr, [s_lambda]
-    call intern
-    sym_lambda, rv, zero
-    set nameptr, [s_define]
-    call intern
-    sym_define, rv, zero
-    set nameptr, [s_t]
-    call intern
-    sym_t, rv, zero
-    set nameptr, [s_nil]
-    call intern
-    sym_nil, rv, zero
-    set nameptr, [s_add]
-    call intern
-    sym_add, rv, zero
-    set nameptr, [s_sub]
-    call intern
-    sym_sub, rv, zero
-    set nameptr, [s_mul]
-    call intern
-    sym_mul, rv, zero
-    set nameptr, [s_div]
-    call intern
-    sym_div, rv, zero
-    set nameptr, [s_mod]
-    call intern
-    sym_mod, rv, zero
-    set nameptr, [s_numeq]
-    call intern
-    sym_numeq, rv, zero
-    set nameptr, [s_lt]
-    call intern
-    sym_lt, rv, zero
-    set nameptr, [s_putc]
-    call intern
-    sym_putc, rv, zero
+    intern_sym sym_quote,  s_quote
+    intern_sym sym_atom,   s_atom
+    intern_sym sym_eq,     s_eq
+    intern_sym sym_car,    s_car
+    intern_sym sym_cdr,    s_cdr
+    intern_sym sym_cons,   s_cons
+    intern_sym sym_cond,   s_cond
+    intern_sym sym_lambda, s_lambda
+    intern_sym sym_define, s_define
+    intern_sym sym_t,      s_t
+    intern_sym sym_nil,    s_nil
+    intern_sym sym_add,    s_add
+    intern_sym sym_sub,    s_sub
+    intern_sym sym_mul,    s_mul
+    intern_sym sym_div,    s_div
+    intern_sym sym_mod,    s_mod
+    intern_sym sym_numeq,  s_numeq
+    intern_sym sym_lt,     s_lt
+    intern_sym sym_putc,   s_putc
     ; Freeze the special-form / user-symbol boundary: every name interned from
     ; here on (i.e. from user input) lands at usr_sym_min or above, which lets
     ; eval route function applications without scanning the special-form table.

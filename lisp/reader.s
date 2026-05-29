@@ -12,8 +12,8 @@ nextns:
 nn_loop:
     peek_ch rc
     bz rc, nn_fill
-    beq rc, [32], nn_adv           ; space
-    beq rc, [59], nn_skipeol       ; ';' comment
+    beq rc, [CH_SPACE], nn_adv     ; space
+    beq rc, [CH_SEMI], nn_skipeol  ; ';' comment
     deof, zero, zero
     rets
 nn_adv:
@@ -42,9 +42,9 @@ read_expr:
     enter
     call nextns
     bnz deof, re_eofret
-    beq rc, [40], re_list          ; '('
-    beq rc, [41], re_rparen        ; ')'
-    beq rc, [39], re_quote         ; '\''
+    beq rc, [CH_LPAREN], re_list    ; '('
+    beq rc, [CH_RPAREN], re_rparen  ; ')'
+    beq rc, [CH_QUOTE], re_quote    ; '\''
     call read_atom
     rets
 re_list:
@@ -74,7 +74,7 @@ read_list:
     enter
     call nextns
     bnz deof, rl_endret
-    beq rc, [41], rl_close
+    beq rc, [CH_RPAREN], rl_close
     call read_expr
     push dstk, rv                  ; save element
     call read_list                 ; rv = rest of list
@@ -100,11 +100,11 @@ read_atom:
 ra_loop:
     peek_ch rc
     bz rc, ra_term
-    beq rc, [32], ra_term          ; space
-    beq rc, [40], ra_term          ; '('
-    beq rc, [41], ra_term          ; ')'
-    beq rc, [39], ra_term          ; '\''
-    beq rc, [59], ra_term          ; ';'
+    beq rc, [CH_SPACE], ra_term    ; space
+    beq rc, [CH_LPAREN], ra_term   ; '('
+    beq rc, [CH_RPAREN], ra_term   ; ')'
+    beq rc, [CH_QUOTE], ra_term    ; '\''
+    beq rc, [CH_SEMI], ra_term     ; ';'
     add nptr, namebuf_base, ni
     st nptr, rc
     inc ni
@@ -119,15 +119,15 @@ ra_term:
     nck, namebuf_base, zero
     ncnt, ni, zero
     ld nchr, nck
-    bne nchr, [45], ra_numchk      ; not '-': validate from the first char
+    bne nchr, [CH_MINUS], ra_numchk ; not '-': validate from the first char
     beq ni, one, ra_sym            ; a lone "-" is the subtraction symbol
     nsign, one, zero
     inc nck                        ; skip the sign for validation/accumulation
     dec ncnt
 ra_numchk:
     ld nchr, nck
-    blt nchr, [48], ra_sym         ; < '0'
-    bgt nchr, [57], ra_sym         ; > '9'
+    blt nchr, [CH_0], ra_sym       ; < '0'
+    bgt nchr, [CH_9], ra_sym       ; > '9'
     inc nck
     dec ncnt
     bnz ncnt, ra_numchk
@@ -140,8 +140,8 @@ ra_numchk:
     dec ncnt
 ra_numacc:
     ld nchr, nck
-    sub nchr, nchr, [48]           ; digit value
-    mul nacc, nacc, [10]
+    sub nchr, nchr, [CH_0]         ; digit value
+    mul nacc, nacc, [10]           ; radix 10 (a number, not a character)
     add nacc, nacc, nchr
     inc nck
     dec ncnt
@@ -149,8 +149,7 @@ ra_numacc:
     bz nsign, ra_numpos
     neg nacc, nacc                 ; two's-complement negate (low 30 bits kept)
 ra_numpos:
-    and nacc, nacc, mask30
-    add rv, nacc, fixtag           ; tag as fixnum
+    tag_fixnum rv, nacc            ; tag as fixnum
     rets
 ra_sym:
     nameptr, namebuf_base, zero

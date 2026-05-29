@@ -5,21 +5,21 @@
 
 ; car: rv = car(arg1), or nil if arg1 is not a cons.
 car:
-    bge arg1, sign_bias, car_do
+    bcons arg1, car_do
     rv, zero, zero
     retl
 car_do:
-    sub car_addr, arg1, sign_bias
+    untag_cons car_addr, arg1
     ld rv, car_addr
     retl
 
 ; cdr: rv = cdr(arg1), or nil if arg1 is not a cons.
 cdr:
-    bge arg1, sign_bias, cdr_do
+    bcons arg1, cdr_do
     rv, zero, zero
     retl
 cdr_do:
-    sub cdr_addr, arg1, sign_bias
+    untag_cons cdr_addr, arg1
     inc cdr_addr
     ld rv, cdr_addr
     retl
@@ -52,7 +52,7 @@ eq_yes:
 ; do_atom: rv = t if arg1 is an atom (not a cons), else nil. Fixnums, symbols,
 ; and nil all have the high bit clear, so all count as atoms.
 do_atom:
-    bge arg1, sign_bias, at_no
+    bcons arg1, at_no
     rv, sym_t, zero
     retl
 at_no:
