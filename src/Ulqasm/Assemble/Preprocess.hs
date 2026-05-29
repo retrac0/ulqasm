@@ -7,8 +7,7 @@ module Ulqasm.Assemble.Preprocess (
   collectMacroDefs,
   expandMacros,
   stripLines,
-  collectDefines,
-  filterConditionals,
+  resolveDefines,
   substitute,
   resolvePath,
 ) where
@@ -442,16 +441,92 @@ stripLines rawLines = go False (zip [0 ..] rawLines)
                             then go False rls
                             else SourceLine (rlPath rl) (rlLineNo rl) line ix : go False rls
 
-collectDefines :: [SourceLine] -> Either AsmError ([SourceLine], M.Map Text Text)
-collectDefines sls = do
-  (kept, dm) <- foldM step ([], M.empty) sls
-  Right (reverse kept, dm)
+-- | Evaluate conditionals and collect defines in a single source-order pass.
+--
+-- Processing both together (rather than collecting every %define up front and
+-- only then evaluating conditionals) is what makes an %ifdef/%ifndef observe
+-- exactly the definitions that precede it. In particular a %define/%set/%undef
+-- only takes effect inside an active branch, so the idiomatic default guard
+--
+--     %ifndef X
+--     %define X <default>
+--     %endif
+--
+-- leaves an earlier user definition of X intact — even when the guard is pulled
+-- in later via %include. (Previously the guarded default was always collected
+-- and, appearing later in the flattened stream, clobbered the user's value.)
+--
+-- CLI defines seed the table and are immutable: a file %define/%set/%undef of a
+-- CLI-provided name is ignored, preserving the old left-biased CLI precedence.
+--
+-- Returns the surviving (active, non-directive) lines and the final define
+-- table used for textual substitution.
+resolveDefines
+  :: Int
+  -> M.Map Text Text
+  -> [SourceLine]
+  -> Either AsmError ([SourceLine], M.Map Text Text)
+resolveDefines wordMask cliDefines = go [] [] cliDefines
   where
-    step (out, dm) sl = case parseDefineDirective (slPath sl) (slLineNo sl) (slText sl) of
-      Right (Just (DefSet name val)) -> Right (out, M.insert name val dm)
-      Right (Just (DefUndef name))   -> Right (out, M.delete name dm)
-      Right Nothing                  -> Right (sl : out, dm)
-      Left err                       -> Left err
+    cliKeys = M.keysSet cliDefines
+
+    go out stack dm [] =
+      case stack of
+        [] -> Right (reverse out, dm)
+        (openFn, openLn, _) : _ ->
+          Left $ AsmError openFn openLn
+            "unterminated %ifdef/%ifndef/%ifeq/%ifneq: missing %endif"
+    go out stack dm (sl : sls) =
+      let line   = slText sl
+          active = all (\(_, _, a) -> a) stack
+       in if "%ifndef" `T.isPrefixOf` line
+            then case parseIfndef line of
+              Nothing -> Left $ AsmError (slPath sl) (slLineNo sl) "malformed %ifndef directive"
+              Just name ->
+                go out ((slPath sl, slLineNo sl, active && not (name `M.member` dm)) : stack) dm sls
+            else if "%ifdef" `T.isPrefixOf` line
+            then case parseIfdef line of
+              Nothing -> Left $ AsmError (slPath sl) (slLineNo sl) "malformed %ifdef directive"
+              Just name ->
+                go out ((slPath sl, slLineNo sl, active && (name `M.member` dm)) : stack) dm sls
+            else case parseIfCmp line of
+              Just (directive, operands) ->
+                let operands' = foldl (\acc (k, v) -> replaceWholeWord k v acc) operands (M.toList dm)
+                    tokens = T.words operands'
+                 in if length tokens /= 2
+                      then Left $ AsmError (slPath sl) (slLineNo sl) $
+                             directive <> " requires exactly 2 operands, got " <> T.pack (show (length tokens))
+                      else if not active
+                        then go out ((slPath sl, slLineNo sl, False) : stack) dm sls
+                        else case ( evalExpr wordMask (tokens !! 0) M.empty (slPath sl) (slLineNo sl)
+                                  , evalExpr wordMask (tokens !! 1) M.empty (slPath sl) (slLineNo sl) ) of
+                          (Right a, Right b) ->
+                            let ok = if directive == "%ifeq" then a == b else a /= b
+                             in go out ((slPath sl, slLineNo sl, ok) : stack) dm sls
+                          (Left (AsmError _ _ msg), _) ->
+                            Left $ AsmError (slPath sl) (slLineNo sl) $
+                              msg <> " (note: assembly labels are not available in " <> directive <> ")"
+                          (_, Left (AsmError _ _ msg)) ->
+                            Left $ AsmError (slPath sl) (slLineNo sl) $
+                              msg <> " (note: assembly labels are not available in " <> directive <> ")"
+              Nothing ->
+                if T.strip line == "%endif"
+                  then case stack of
+                    [] -> Left $ AsmError (slPath sl) (slLineNo sl) "%endif without matching %ifdef/%ifndef/%ifeq/%ifneq"
+                    _ : st -> go out st dm sls
+                  else case parseDefineDirective (slPath sl) (slLineNo sl) line of
+                    Left err -> Left err
+                    Right (Just (DefSet name val)) ->
+                      let dm' = if active && not (name `Set.member` cliKeys)
+                                  then M.insert name val dm else dm
+                       in go out stack dm' sls
+                    Right (Just (DefUndef name)) ->
+                      let dm' = if active && not (name `Set.member` cliKeys)
+                                  then M.delete name dm else dm
+                       in go out stack dm' sls
+                    Right Nothing ->
+                      if active then go (sl : out) stack dm sls
+                                else go out stack dm sls
 
 data DefineDirective
   = DefSet !Text !Text
@@ -484,64 +559,6 @@ parseDefineDirective fp ln t
            in if T.null name || not (T.all isSpace trail)
                 then Left $ AsmError fp ln "malformed %undef directive"
                 else Right (Just (DefUndef name))
-
-filterConditionals :: Int -> [SourceLine] -> M.Map Text Text -> Either AsmError [SourceLine]
-filterConditionals wordMask slines defineTable = go [] [] slines
-  where
-    go out stack [] =
-      case stack of
-        [] -> Right (reverse out)
-        (openFn, openLn, _) : _ ->
-          Left $ AsmError openFn openLn "unterminated %ifdef/%ifndef/%ifeq/%ifneq: missing %endif"
-    go out stack (sl : sls) =
-      let line = slText sl
-       in if "%ifndef" `T.isPrefixOf` line
-            then case parseIfndef line of
-                  Nothing -> Left $ AsmError (slPath sl) (slLineNo sl) "malformed %ifndef directive"
-                  Just name ->
-                    go out ((slPath sl, slLineNo sl, not (name `M.member` defineTable)) : stack) sls
-            else if "%ifdef" `T.isPrefixOf` line
-            then case parseIfdef line of
-                  Nothing -> Left $ AsmError (slPath sl) (slLineNo sl) "malformed %ifdef directive"
-                  Just name ->
-                    go out ((slPath sl, slLineNo sl, name `M.member` defineTable) : stack) sls
-            else
-              case parseIfCmp line of
-                Just (directive, operands) ->
-                  let operands' = substOperands operands
-                      tokens = T.words operands'
-                   in if length tokens /= 2
-                        then
-                          Left $
-                            AsmError (slPath sl) (slLineNo sl) $
-                              directive <> " requires exactly 2 operands, got " <> T.pack (show (length tokens))
-                        else
-                          case ( evalExpr wordMask (tokens !! 0) M.empty (slPath sl) (slLineNo sl),
-                                 evalExpr wordMask (tokens !! 1) M.empty (slPath sl) (slLineNo sl)
-                               ) of
-                            (Right a, Right b) ->
-                              let ok =
-                                    if directive == "%ifeq"
-                                      then a == b
-                                      else a /= b
-                               in go out ((slPath sl, slLineNo sl, ok) : stack) sls
-                            (Left (AsmError _ _ msg), _) ->
-                              Left $ AsmError (slPath sl) (slLineNo sl) $
-                                msg <> " (note: assembly labels are not available in " <> directive <> ")"
-                            (_, Left (AsmError _ _ msg)) ->
-                              Left $ AsmError (slPath sl) (slLineNo sl) $
-                                msg <> " (note: assembly labels are not available in " <> directive <> ")"
-                Nothing ->
-                  if T.strip line == "%endif"
-                    then case stack of
-                      [] -> Left $ AsmError (slPath sl) (slLineNo sl) "%endif without matching %ifdef/%ifndef/%ifeq/%ifneq"
-                      _ : st -> go out st sls
-                    else
-                      if all (\(_, _, active) -> active) stack
-                        then go (sl : out) stack sls
-                        else go out stack sls
-      where
-        substOperands ops = foldl (\acc (k, v) -> replaceWholeWord k v acc) ops (M.toList defineTable)
 
 parseIfCmp :: Text -> Maybe (Text, Text)
 parseIfCmp line

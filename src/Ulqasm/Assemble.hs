@@ -41,11 +41,10 @@ import Ulqasm.Assemble.Ast (
  )
 import Ulqasm.Assemble.Expr (evalExpr)
 import Ulqasm.Assemble.Preprocess (
-  collectDefines,
   collectMacroDefs,
   expandIncludes,
   expandMacros,
-  filterConditionals,
+  resolveDefines,
   parseStringLiteral,
   resolvePath,
   stripLines,
@@ -487,9 +486,7 @@ preFrontend tgt src incDirs cliDefines = do
       (raw2, _gensymCount) <- expandMacros 0 raw1 macroTable Set.empty
       let flat = raw2
           slines0 = stripLines flat
-      (slines1, definesFromFile) <- collectDefines slines0
-      let defines = M.union cliDefines definesFromFile
-      slines2 <- filterConditionals (tWordMask tgt) slines1 defines
+      (slines2, defines) <- resolveDefines (tWordMask tgt) cliDefines slines0
       let slines3 = substitute slines2 defines
       (slines4, litpool) <- runLitpool tgt slines3
       (stmts0, labels) <- assignAddresses tgt slines4

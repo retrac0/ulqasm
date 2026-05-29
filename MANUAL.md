@@ -297,10 +297,11 @@ encoding. The full pipeline, in order:
 2. `collectMacroDefs` — extract `%macro` … `%endm` definitions
 3. `expandMacros` — substitute macro call sites
 4. `stripLines` — remove directive lines and blanks
-5. `collectDefines` — extract `%define` directives
-6. `filterConditionals` — evaluate `%ifdef` / `%ifeq` / `%ifneq` blocks
-7. `substitute` — replace `%define` names with their values
-8. `assignAddresses` — address counter and label layout
+5. `resolveDefines` — evaluate `%ifdef` / `%ifndef` / `%ifeq` / `%ifneq` blocks and
+   collect `%define` / `%set` / `%undef` in a single source-order pass, so each
+   conditional sees exactly the definitions that precede it
+6. `substitute` — replace `%define` names with their values
+7. `assignAddresses` — address counter and label layout
 
 ### 3.1 `%include`
 
@@ -334,8 +335,14 @@ longer identifier) is replaced with `VALUE`.
 - `%define`, `%set`, and `%undef` lines are removed from the source before assembly.
 - CLI flag `-D NAME=VALUE` defines a symbol from the command line; `-D NAME` (no value)
   defines with value `1`. CLI definitions take priority over in-file definitions.
-- The three directives are processed in source order while building the define table;
-  the final table is what `substitute` applies for global replacement.
+- The three directives are processed in source order, interleaved with the
+  conditional directives (§3.5), while building the define table; the final table
+  is what `substitute` applies for global replacement.
+- A `%define` / `%set` / `%undef` inside an inactive conditional branch has no
+  effect, and an `%ifdef` / `%ifndef` sees only the definitions that precede it in
+  source order. This makes the idiomatic default guard
+  `%ifndef NAME` / `%define NAME default` / `%endif` leave an earlier definition of
+  `NAME` intact — including one supplied before an `%include` that pulls in the guard.
 - `%undef` is useful when paired with `%ifdef` / `%ifndef`: after `%undef NAME`, any
   later `%ifndef NAME` block is included.
 

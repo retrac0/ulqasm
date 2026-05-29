@@ -477,6 +477,15 @@ preprocessTests =
       assertWords "%define V 1\n%set V 99\n.word V" [99]
   , testCase "%undef removes a define" $
       assertWords "%define V 5\n%undef V\n%ifndef V\n.word 7\n%endif" [7]
+  , testCase "%ifndef-guarded default does not clobber an earlier define" $
+      -- The guard is evaluated in source order, so the prior definition wins
+      -- and the guarded default never takes effect (regression for the
+      -- collect-all-defines-first preprocessor bug).
+      assertWords "%define X 5\n%ifndef X\n%define X 99\n%endif\n.word X" [5]
+  , testCase "%ifndef-guarded default applies when not predefined" $
+      assertWords "%ifndef X\n%define X 99\n%endif\n.word X" [99]
+  , testCase "%define inside inactive branch has no effect" $
+      assertWords "%define X 1\n%ifndef X\n%define Y 7\n%endif\n%ifdef Y\n.word 1\n%endif\n.word 2" [2]
   , testCase "%undef malformed" $
       assertErr "%undef" "malformed %undef directive"
   , testCase "%gensym produces unique labels per macro call" $
