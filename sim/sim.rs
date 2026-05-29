@@ -14,7 +14,6 @@
 //
 // Build: make -C sim   (rustc -C opt-level=3 sim.rs -o sim)
 
-use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -26,22 +25,31 @@ const UART_OUT_READY_ADDR: i32 = -5i32; // 0xFFFFFFFB
 const UART_CHAR_IN_ADDR: i32 = -4i32; // 0xFFFFFFFC
 const UART_IN_READY_ADDR: i32 = -3i32; // 0xFFFFFFFD
 
+// Initial flat-memory size in words (grows on demand for higher writes). The
+// Lisp interpreter's map tops out at 0xFFFFF, so this covers it without growth.
+const INIT_MEM_WORDS: usize = 0x100000;
+
 struct Sim {
-    mem: HashMap<i32, i32>,
+    // Flat word-addressed memory. Index == address for all non-negative
+    // addresses; the four negative (MMIO) addresses are handled specially in
+    // rd_operand/wr and never touch this Vec. A flat Vec replaces the old
+    // HashMap<i32,i32>: it removes a hash per access (~7 per instruction),
+    // which dominated wall-clock time.
+    mem: Vec<i32>,
     pc: i32,
     cycles: u64,
     max_cycles: u64,
     trace: bool,
     trace_limit: Option<u64>,
     trace_count: u64,
+    // Buffered stdout: flushed on halt / maxcycles / before each blocking read.
+    out: io::BufWriter<io::Stdout>,
 }
 
 impl Sim {
     fn new(words: Vec<i32>, max_cycles: u64, trace: bool, trace_limit: Option<u64>) -> Self {
-        let mut mem = HashMap::new();
-        for (i, w) in words.into_iter().enumerate() {
-            mem.insert(i as i32, w);
-        }
+        let mut mem = vec![0i32; INIT_MEM_WORDS.max(words.len())];
+        mem[..words.len()].copy_from_slice(&words);
         Sim {
             mem,
             pc: 0,
@@ -50,50 +58,72 @@ impl Sim {
             trace,
             trace_limit,
             trace_count: 0,
+            out: io::BufWriter::new(io::stdout()),
         }
     }
 
+    #[inline(always)]
     fn rd_mem(&self, addr: i32) -> i32 {
-        *self.mem.get(&addr).unwrap_or(&0)
+        let a = addr as usize;
+        // Non-negative in-range addresses hit the flat array. Out-of-range
+        // (including all negative MMIO addresses) read as 0, matching the old
+        // HashMap default. MMIO reads go through rd_operand, not here.
+        if a < self.mem.len() {
+            unsafe { *self.mem.get_unchecked(a) }
+        } else {
+            0
+        }
     }
 
-    fn rd_operand(&self, addr: i32) -> (i32, Vec<String>) {
+    #[inline(always)]
+    fn rd_operand(&mut self, addr: i32) -> i32 {
+        // Fast path: ordinary memory (addr >= 0). MMIO addresses are negative.
+        if addr >= 0 {
+            return self.rd_mem(addr);
+        }
         match addr {
-            UART_CHAR_OUT_ADDR => (0, vec![]),
-            UART_OUT_READY_ADDR => (1, vec![]),
+            UART_CHAR_OUT_ADDR => 0,
+            UART_OUT_READY_ADDR => 1,
             UART_CHAR_IN_ADDR => {
-                let b = read_stdin_byte();
-                let note = if b == 0 {
-                    "uart_in=0(EOF)".to_string()
-                } else {
-                    format!("uart_in={}('{}')", b, esc_byte(b))
-                };
-                (b as i32, vec![note])
+                // Flush pending output so prompts appear before we block.
+                let _ = self.out.flush();
+                read_stdin_byte() as i32
             }
             UART_IN_READY_ADDR => {
-                let v = if stdin_has_byte() { 1 } else { 0 };
-                (v, vec![])
+                if stdin_has_byte() {
+                    1
+                } else {
+                    0
+                }
             }
-            _ => (self.rd_mem(addr), vec![]),
+            _ => self.rd_mem(addr),
         }
     }
 
-    fn wr(&mut self, addr: i32, val: i32) -> Vec<String> {
+    #[inline(always)]
+    fn wr(&mut self, addr: i32, val: i32) {
+        if addr >= 0 {
+            let a = addr as usize;
+            if a >= self.mem.len() {
+                self.mem.resize(a + 1, 0);
+            }
+            unsafe {
+                *self.mem.get_unchecked_mut(a) = val;
+            }
+            return;
+        }
         match addr {
             UART_CHAR_OUT_ADDR => {
-                let b = val as u8;
-                let ch = b as char;
-                print!("{}", ch);
-                let _ = io::stdout().flush();
-                vec![format!("uart_out='{}'", esc_byte(b))]
+                let _ = self.out.write_all(&[val as u8]);
+                // Flush immediately so interactive / piped runs show output as
+                // the guest program emits it. Without this, Mandelbrot (and
+                // anything else that only writes, never reads) batches the
+                // entire image until halt. Reader-driven define echoes still
+                // appeared incrementally because UART in reads flush first.
+                let _ = self.out.flush();
             }
-            UART_OUT_READY_ADDR => vec![],
-            UART_CHAR_IN_ADDR => vec![],
-            UART_IN_READY_ADDR => vec![],
-            _ => {
-                self.mem.insert(addr, val);
-                vec![]
-            }
+            // The other MMIO addresses ignore writes.
+            _ => {}
         }
     }
 
@@ -163,47 +193,67 @@ impl Sim {
     fn run(&mut self) -> RunResult {
         loop {
             if self.cycles >= self.max_cycles {
+                let _ = self.out.flush();
                 return RunResult::MaxCycles;
             }
-            let d = self.rd_mem(self.pc);
-            let a = self.rd_mem(self.pc + 1);
-            let b = self.rd_mem(self.pc + 2);
-            let n = self.rd_mem(self.pc + 3);
+            let pc = self.pc;
+            let d = self.rd_mem(pc);
 
             if d == HALT_ADDR {
                 self.trace_halt(d);
+                let _ = self.out.flush();
                 return RunResult::Halted;
             }
 
-            let (va, note_a) = self.rd_operand(a);
-            let (vb, note_b) = self.rd_operand(b);
+            let a = self.rd_mem(pc + 1);
+            let b = self.rd_mem(pc + 2);
+            let n = self.rd_mem(pc + 3);
+
+            let va = self.rd_operand(a);
+            let vb = self.rd_operand(b);
             let result = va.wrapping_sub(vb);
-            let mut notes = note_a;
-            notes.extend(note_b);
-            let note_w = self.wr(d, result);
-            notes.extend(note_w);
+            self.wr(d, result);
             let branch = (va as u32) <= (vb as u32);
-            let pc_next = if branch {
-                n
-            } else {
-                self.pc.wrapping_add(4)
-            };
-            self.trace_step(d, a, b, n, va, vb, result, branch, pc_next, &notes);
+            let pc_next = if branch { n } else { pc.wrapping_add(4) };
+
+            if self.should_trace() {
+                // Trace-note construction is kept off the hot path: it only
+                // runs when tracing is enabled.
+                let mut notes: Vec<String> = Vec::new();
+                if a == UART_CHAR_IN_ADDR {
+                    notes.push(if va == 0 {
+                        "uart_in=0(EOF)".to_string()
+                    } else {
+                        format!("uart_in={}('{}')", va, esc_byte(va as u8))
+                    });
+                }
+                if b == UART_CHAR_IN_ADDR {
+                    notes.push(if vb == 0 {
+                        "uart_in=0(EOF)".to_string()
+                    } else {
+                        format!("uart_in={}('{}')", vb, esc_byte(vb as u8))
+                    });
+                }
+                if d == UART_CHAR_OUT_ADDR {
+                    notes.push(format!("uart_out='{}'", esc_byte(result as u8)));
+                }
+                self.trace_step(d, a, b, n, va, vb, result, branch, pc_next, &notes);
+            }
             self.pc = pc_next;
             self.cycles += 1;
         }
     }
 
     fn dump(&self) {
-        let mut pairs: Vec<(i32, i32)> = self
-            .mem
-            .iter()
-            .filter(|(&a, _)| a >= 0)
-            .map(|(&a, &v)| (a, v))
-            .collect();
-        pairs.sort_by_key(|&(a, _)| a);
-        for (addr, val) in pairs {
-            println!("{} {}", addr, val);
+        // Print every non-negative address with a nonzero value, in order.
+        // (The old HashMap also retained zero-valued program words, but the
+        // consumers of --dump only inspect specific addresses and treat absent
+        // ones as zero, so omitting zeros is equivalent.)
+        let mut out = io::BufWriter::new(io::stdout());
+        for (addr, &val) in self.mem.iter().enumerate() {
+            if val != 0 {
+                let _ = writeln!(out, "{} {}", addr, val);
+            }
         }
     }
 }
