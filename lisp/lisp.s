@@ -1,0 +1,128 @@
+; lisp.s -- a small Lisp with signed fixnums and a copying garbage collector.
+;
+; This is the entry point of a modular interpreter. Assemble this file; it pulls
+; in the runtime library and the interpreter modules in the right order:
+;
+;   data.s        interpreter state, GC bookkeeping, constants, the GC root
+;                 block, and reader/printer scratch cells   (.org 0x40)
+;   repl.s        program entry: arm the heap, intern symbols, read/eval/print
+;                 loop                                       (.org 0x200)
+;   symbols.s     symbol interning (init_syms, intern, streq)
+;   gc.s          the allocator (cons) and the stop-and-copy collector
+;   primitives.s  cons-cell access (car, cdr, cadr, caddr, eq, atom)
+;   eval.s        the metacircular evaluator, special forms, and fixnum arith
+;   reader.s      the recursive-descent reader (refills input on demand)
+;   printer.s     the writer (print_obj, put_uint)
+;   strings.s     interned-name / error-message string constants
+;
+; It descends from demos/13_protolisp.s, the purely symbolic predecessor. It
+; keeps that McCarthy-style metacircular evaluator and recursive-descent reader
+; but adds two things:
+;
+;   1. A real *fixnum* type (immediate 30-bit signed integers, range
+;      -2^29 .. 2^29-1), with the arithmetic / comparison forms
+;      + - * / mod = <  .
+;   2. A genuine heap: `cons` allocates from one of two semispaces and, when
+;      the active half fills, a stop-and-copy (Cheney) collector reclaims the
+;      dead cells. The bump-only "grow forever" heap of 13_protolisp is gone.
+;
+; ----------------------------------------------------------------------------
+; The type set (four object kinds, one 32-bit tagged word each):
+;
+;   nil      = 0                                  test: bz x
+;   symbol   = interned name address in SYMARENA  test: x < 0x40000000 (else)
+;              (a small positive value; permanent, never moved by the GC)
+;   fixnum   = (value & 0x3FFFFFFF) | 0x40000000  test: fixtag <= x < sign_bias
+;              (immediate; a 30-bit two's-complement payload; no heap storage.
+;               Bit 29 of the payload is the sign: -2^29 .. 2^29-1)
+;   cons     = cell_addr | 0x80000000 (sign_bias) test: x >= sign_bias
+;              (the 2-word [car,cdr] cell lives in a semispace; the ONLY
+;               object kind the collector ever moves)
+;
+; Booleans are just the symbols t / nil; functions are lambda lists (conses),
+; so no extra tags are needed for them. Because equal fixnums are identical
+; words, `eq` and `atom` work on fixnums with no special cases. Fixnum
+; arithmetic is modulo 2^30 (results are masked to 30 bits and wrap as two's
+; complement); `/` truncates toward zero and `mod` takes the sign of the
+; dividend. A token like `-5` reads as a negative literal, but a lone `-` is
+; the subtraction operator.
+;
+; ----------------------------------------------------------------------------
+; Special forms / primitives understood by `eval`:
+;   (quote X)  'X        X, unevaluated
+;   (atom X)             t if X is an atom (symbol, fixnum, or nil), else nil
+;   (eq X Y)             t if X and Y are the same object, else nil
+;   (car X) (cdr X)      list destructuring
+;   (cons X Y)           build a pair
+;   (cond (T1 E1) ...)   first clause whose test is non-nil
+;   (lambda (a ...) B)   a function value (self-evaluating)
+;   (define NAME E)      bind NAME globally to the value of E
+;   (+ A B) (- A B) (* A B) (/ A B) (mod A B)   fixnum arithmetic
+;   (= A B) (< A B)      fixnum comparison -> t / nil
+; Bare symbols evaluate to their binding, else to themselves; `t` is pre-bound.
+; A `;` starts a comment that runs to the end of the input line.
+;
+; ----------------------------------------------------------------------------
+; Memory map (a 1-megaword address space, 0x00000..0xFFFFF):
+;   0x00000..0x0003F  core.s runtime cells
+;   0x00040..0x001FF  interpreter cells (incl. the GC root block) + name buffer
+;   0x00200..         interpreter code, then library subs
+;   0x03000..         SYMLIST  (array of interned symbol addresses)
+;   0x04000..         SYMARENA (byte-per-word storage for symbol names)
+;   0x40000..0x5FFFF  dstk (data stack, grows down from 0x5FFFF) -- a GC root
+;   0x60000..0x7FFFF  rstk (return stack, grows down from 0x7FFFF) -- return
+;                     addresses only, so the collector never scans it
+;   0x80000..0xBFFFF  semispace 0  (0x40000 words = 131072 two-word cells)
+;   0xC0000..0xFFFFF  semispace 1  (likewise)
+;
+; The collector flips between the two semispaces. At any one time only one is
+; live, so the usable heap is 131072 cells, but dead cells are reclaimed, so a
+; long-running session that produces garbage never exhausts memory.
+;
+; ----------------------------------------------------------------------------
+; Garbage collection (stop-and-copy, Cheney's iterative algorithm):
+;
+; `cons` is the sole allocator and the sole place a collection can begin. It is
+; only ever reached from contexts where every live object is reachable from the
+; ROOT SET, which is exactly:
+;   (a) the contiguous block of object-holding cells [roots_lo, roots_end), and
+;   (b) the live region of the data stack [dstk+1, DSTACK_TOP].
+; Every value pushed on dstk by this interpreter is a Lisp object, and the
+; return stack holds only return addresses, so scanning those two regions finds
+; every root.
+;
+; A collection: flip from/to space; forward every root cell in place; then
+; Cheney-scan the freshly copied cells in to-space, forwarding each car and cdr,
+; until the scan pointer catches the allocation pointer. `forward` copies a cons
+; the first time it is seen (leaving a forwarding pointer -- a "broken heart" --
+; in the old car slot) and returns the existing copy on later visits; immediates
+; (nil / symbol / fixnum) pass through untouched.
+
+; Enlarge the data/return stacks well past lib/stack.s's 4 KW defaults: the
+; metacircular evaluator recurses deeply, and a too-small return stack will
+; silently grow into the data stack and corrupt it. lib/stack.s guards its
+; defaults with `%ifndef DSTACK_TOP`, so defining them here (before the include)
+; makes our larger values win.
+%define DSTACK_TOP 0x5FFFF
+%define RSTACK_TOP 0x7FFFF
+
+%include "../lib/core.s"
+%include "../lib/stack.s"
+
+%define SYMLIST    0x3000
+%define SYMARENA   0x4000
+%define SEMISPACE0 0x80000
+%define SEMISPACE1 0xC0000
+%define SEMISIZE   0x40000
+
+%include "data.s"
+%include "repl.s"
+%include "symbols.s"
+%include "gc.s"
+%include "primitives.s"
+%include "eval.s"
+%include "reader.s"
+%include "printer.s"
+%include "strings.s"
+
+%include "../lib/subs.s"

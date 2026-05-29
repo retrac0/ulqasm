@@ -161,14 +161,14 @@ assertDemoIOPrefix path maxCycles input expectedPrefix = do
   where
     isPrefixOfStr p s = take (length p) s == p
 
--- | Load demos/decimal.lisp into the Lisp interpreter (demos/13_lisp.s), feed
+-- | Load demos/decimal.lisp into the Lisp interpreter (demos/13_protolisp.s), feed
 --   additional expressions, and assert the UART output ends with the expected
 --   text. Checking the suffix lets us ignore the many define-name echoes the
 --   REPL prints while loading the library.
 assertLispDecimal :: String -> String -> Assertion
 assertLispDecimal queries expectedSuffix = do
   lib <- readFile "demos/decimal.lisp"
-  r <- assembleFile oisc32Target "demos/13_lisp.s" ["demos"] M.empty
+  r <- assembleFile oisc32Target "demos/13_protolisp.s" ["demos"] M.empty
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))
     Right ar -> case simulate 600000000 (arWords ar) (lib ++ queries) of
@@ -985,70 +985,70 @@ monitorTests =
   ]
 
 -- ---------------------------------------------------------------------------
--- Lisp interpreter tests (demos/13_lisp.s)
+-- Lisp interpreter tests (demos/13_protolisp.s)
 -- ---------------------------------------------------------------------------
 
 lispTests :: [TestTree]
 lispTests =
   [ testCase "lisp: quote returns its argument unevaluated" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(quote (a b c))\n" "(a b c)\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(quote (a b c))\n" "(a b c)\n"
   , testCase "lisp: quote shorthand" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "'(a b c)\n" "(a b c)\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "'(a b c)\n" "(a b c)\n"
   , testCase "lisp: car" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(car '(a b c))\n" "a\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(car '(a b c))\n" "a\n"
   , testCase "lisp: cdr" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(cdr '(a b c))\n" "(b c)\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(cdr '(a b c))\n" "(b c)\n"
   , testCase "lisp: cons builds a list" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(cons 'x '(y z))\n" "(x y z)\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(cons 'x '(y z))\n" "(x y z)\n"
   , testCase "lisp: cons builds a dotted pair" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(cons 'a 'b)\n" "(a . b)\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(cons 'a 'b)\n" "(a . b)\n"
   , testCase "lisp: eq is identity on interned symbols" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(eq 'a 'a)\n(eq 'a 'b)\n" "t\nnil\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(eq 'a 'a)\n(eq 'a 'b)\n" "t\nnil\n"
   , testCase "lisp: eq distinguishes distinct cons cells" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(eq '(a) '(a))\n" "nil\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(eq '(a) '(a))\n" "nil\n"
   , testCase "lisp: atom" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "(atom 'a)\n(atom '(a))\n" "t\nnil\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "(atom 'a)\n(atom '(a))\n" "t\nnil\n"
   , testCase "lisp: empty list reads and prints as nil" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "()\n" "nil\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "()\n" "nil\n"
   , testCase "lisp: cond picks the first true clause" $
-      assertDemoIO "demos/13_lisp.s" 5000000
+      assertDemoIO "demos/13_protolisp.s" 5000000
         "(cond ((atom '(x)) 'no) (t 'yes))\n" "yes\n"
   , testCase "lisp: define and apply a lambda" $
-      assertDemoIO "demos/13_lisp.s" 5000000
+      assertDemoIO "demos/13_protolisp.s" 5000000
         "(define id (lambda (x) x))\n(id 'hello)\n" "id\nhello\n"
   , testCase "lisp: multi-argument lambda" $
-      assertDemoIO "demos/13_lisp.s" 5000000
+      assertDemoIO "demos/13_protolisp.s" 5000000
         "(define mk (lambda (a b) (cons a b)))\n(mk 'x 'y)\n" "mk\n(x . y)\n"
   , testCase "lisp: recursive member" $
-      assertDemoIO "demos/13_lisp.s" 20000000
+      assertDemoIO "demos/13_protolisp.s" 20000000
         ("(define member (lambda (x l) (cond ((atom l) nil)"
           ++ " ((eq x (car l)) t) (t (member x (cdr l))))))\n"
           ++ "(member 'c '(a b c d))\n(member 'z '(a b c d))\n")
         "member\nt\nnil\n"
   , testCase "lisp: recursive append" $
-      assertDemoIO "demos/13_lisp.s" 20000000
+      assertDemoIO "demos/13_protolisp.s" 20000000
         ("(define append (lambda (a b) (cond ((atom a) b)"
           ++ " (t (cons (car a) (append (cdr a) b))))))\n"
           ++ "(append '(a b) '(c d))\n")
         "append\n(a b c d)\n"
   , testCase "lisp: tail-recursive reverse" $
-      assertDemoIO "demos/13_lisp.s" 20000000
+      assertDemoIO "demos/13_protolisp.s" 20000000
         ("(define rev (lambda (l acc) (cond ((atom l) acc)"
           ++ " (t (rev (cdr l) (cons (car l) acc))))))\n"
           ++ "(rev '(a b c) ())\n")
         "rev\n(c b a)\n"
   , testCase "lisp: blank line reprompts silently, EOF halts" $
-      assertDemoIO "demos/13_lisp.s" 5000000 "'a\n\n'b\n" "a\nb\n"
+      assertDemoIO "demos/13_protolisp.s" 5000000 "'a\n\n'b\n" "a\nb\n"
   , testCase "lisp: line comments are ignored" $
-      assertDemoIO "demos/13_lisp.s" 5000000
+      assertDemoIO "demos/13_protolisp.s" 5000000
         "; a comment\n(car '(a b)) ; trailing comment\n" "a\n"
   , testCase "lisp: an expression may span multiple input lines" $
-      assertDemoIO "demos/13_lisp.s" 5000000
+      assertDemoIO "demos/13_protolisp.s" 5000000
         "(cons\n  'a\n  '(b c))\n" "(a b c)\n"
   ]
 
 -- ---------------------------------------------------------------------------
--- Symbolic decimal-arithmetic library (demos/decimal.lisp on 13_lisp.s)
+-- Symbolic decimal-arithmetic library (demos/decimal.lisp on 13_protolisp.s)
 -- ---------------------------------------------------------------------------
 
 lispDecimalTests :: [TestTree]
@@ -1086,32 +1086,44 @@ lispDecimalTests =
   ]
 
 -- ---------------------------------------------------------------------------
--- Typed Lisp with a copying collector (demos/14_lisp_typed.s)
+-- Typed Lisp with a copying collector (lisp/lisp.s)
 -- ---------------------------------------------------------------------------
 
 lispTypedTests :: [TestTree]
 lispTypedTests =
   [ testCase "typed: fixnums read and print" $
-      assertDemoIO "demos/14_lisp_typed.s" 5000000 "42\n0\n7\n" "42\n0\n7\n"
+      assertDemoIO "lisp/lisp.s" 5000000 "42\n0\n7\n" "42\n0\n7\n"
   , testCase "typed: addition and subtraction" $
-      assertDemoIO "demos/14_lisp_typed.s" 5000000 "(+ 2 3)\n(- 10 4)\n" "5\n6\n"
+      assertDemoIO "lisp/lisp.s" 5000000 "(+ 2 3)\n(- 10 4)\n" "5\n6\n"
   , testCase "typed: multiplication, division, modulo" $
-      assertDemoIO "demos/14_lisp_typed.s" 5000000
+      assertDemoIO "lisp/lisp.s" 5000000
         "(* 6 7)\n(/ 20 3)\n(mod 20 3)\n" "42\n6\n2\n"
-  , testCase "typed: subtraction wraps modulo 2^30" $
-      assertDemoIO "demos/14_lisp_typed.s" 5000000 "(- 0 1)\n" "1073741823\n"
-  , testCase "typed: comparisons return t / nil" $
-      assertDemoIO "demos/14_lisp_typed.s" 5000000
-        "(= 5 5)\n(= 5 6)\n(< 2 5)\n(< 5 2)\n" "t\nnil\nt\nnil\n"
+  , testCase "typed: negative literals read and print" $
+      assertDemoIO "lisp/lisp.s" 5000000
+        "-5\n(- 0 1)\n(- 3 8)\n" "-5\n-1\n-5\n"
+  , testCase "typed: arithmetic on negative operands" $
+      assertDemoIO "lisp/lisp.s" 5000000
+        "(+ -3 10)\n(+ -3 -4)\n(* -6 7)\n(* -6 -7)\n(* 7 -1)\n"
+        "7\n-7\n-42\n42\n-7\n"
+  , testCase "typed: signed division truncates toward zero" $
+      assertDemoIO "lisp/lisp.s" 5000000
+        "(/ -20 3)\n(/ 20 -3)\n(mod -20 3)\n(mod 20 -3)\n"
+        "-6\n-6\n-2\n2\n"
+  , testCase "typed: a lone - is still subtraction, not a number" $
+      assertDemoIO "lisp/lisp.s" 5000000 "(- 9 2)\n" "7\n"
+  , testCase "typed: comparisons return t / nil (signed)" $
+      assertDemoIO "lisp/lisp.s" 5000000
+        "(= 5 5)\n(= 5 6)\n(< 2 5)\n(< 5 2)\n(< -3 2)\n(< 2 -3)\n(< -5 -2)\n"
+        "t\nnil\nt\nnil\nt\nnil\nt\n"
   , testCase "typed: eq and atom work on fixnums" $
-      assertDemoIO "demos/14_lisp_typed.s" 5000000
+      assertDemoIO "lisp/lisp.s" 5000000
         "(eq 3 3)\n(eq 3 4)\n(atom 5)\n(atom '(a))\n" "t\nnil\nt\nnil\n"
   , testCase "typed: numbers mix with symbolic lists" $
-      assertDemoIO "demos/14_lisp_typed.s" 5000000
+      assertDemoIO "lisp/lisp.s" 5000000
         "(cons 1 (cons 'a nil))\n(car '(7 8 9))\n(cdr '(7 8 9))\n"
         "(1 a)\n7\n(8 9)\n"
   , testCase "typed: recursive factorial returns a number" $
-      assertDemoIO "demos/14_lisp_typed.s" 20000000
+      assertDemoIO "lisp/lisp.s" 20000000
         ("(define fact (lambda (n) (cond ((= n 0) 1)"
           ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n(fact 6)\n")
         "fact\n120\n720\n"
@@ -1120,7 +1132,7 @@ lispTypedTests =
       -- build and measure lists; correct results prove that live conses are
       -- relocated and every reachable pointer is fixed up. The final (build 5)
       -- prints a list that itself survived several collections.
-      assertDemoIODefs "demos/14_lisp_typed.s" [("SEMISIZE", "0x800")] 200000000
+      assertDemoIODefs "lisp/lisp.s" [("SEMISIZE", "0x800")] 200000000
         ("(define len (lambda (l) (cond ((eq l nil) 0)"
           ++ " (t (+ 1 (len (cdr l)))))))\n"
           ++ "(define build (lambda (n) (cond ((= n 0) nil)"

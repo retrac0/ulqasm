@@ -1,0 +1,138 @@
+; lisp/data.s -- interpreter state, GC bookkeeping, constants, the GC root
+; block, and reader/printer scratch. Part of lisp.s (assemble that, not this).
+
+.org 0x40
+
+; runtime state / GC bookkeeping (raw values -- NOT scanned as roots)
+sym_free:     .word SYMARENA      ; next free byte address in SYMARENA
+sym_count:    .word 0             ; number of interned symbols
+symlist_base: .word SYMLIST
+namebuf_base: .word namebuf
+
+fromspace:    .word SEMISPACE0    ; base of the currently-live semispace
+tospace:      .word SEMISPACE1    ; base of the reserve semispace
+cons_free:    .word SEMISPACE0    ; bump pointer into the live semispace
+heap_end:     .word 0             ; fromspace + SEMISIZE (set by init)
+tofence:      .word 0             ; tospace + SEMISIZE (set during a collection)
+gc_scan:      .word 0             ; Cheney scan cursor
+semisize:     .word SEMISIZE
+dstk_top:     .word DSTACK_TOP
+fixtag:       .word 0x40000000    ; fixnum tag bit (also 2^30, the wrap modulus)
+mask30:       .word 0x3FFFFFFF    ; low 30 bits (fixnum payload mask)
+fsign:        .word 0x20000000    ; payload sign bit (bit 29 of a 30-bit fixnum)
+roots_lo_c:   .word roots_lo      ; address of first root cell
+roots_end_c:  .word roots_end     ; address just past the last root cell
+
+; interned special-form / operator / constant symbols (filled by init_syms).
+; These hold symbols (immediates), so the collector need not scan them.
+sym_quote:    .word 0
+sym_atom:     .word 0
+sym_eq:       .word 0
+sym_car:      .word 0
+sym_cdr:      .word 0
+sym_cons:     .word 0
+sym_cond:     .word 0
+sym_lambda:   .word 0
+sym_define:   .word 0
+sym_t:        .word 0
+sym_nil:      .word 0
+sym_add:      .word 0
+sym_sub:      .word 0
+sym_mul:      .word 0
+sym_div:      .word 0
+sym_mod:      .word 0
+sym_numeq:    .word 0
+sym_lt:       .word 0
+
+; --- GC root block: object-holding cells, scanned in place by the collector.
+; Every cell here always holds nil or a valid tagged object, never raw scratch.
+roots_lo:
+genv:   .word 0                   ; global environment (assoc list)
+cenv:   .word 0                   ; current environment for eval
+arg1:   .word 0                   ; generic argument / cons inputs
+arg2:   .word 0
+rv:     .word 0                   ; generic return value
+opp:    .word 0                   ; eval: operator
+rst:    .word 0                   ; eval: argument expressions
+elst:   .word 0                   ; evlis: list cursor
+fn:     .word 0                   ; apply: function
+argl:   .word 0                   ; apply: evaluated arguments
+apold:  .word 0                   ; apply: saved environment
+ccls:   .word 0                   ; cond: clause cursor
+cclz:   .word 0                   ; cond: matched clause
+pks:    .word 0                   ; pairlis: keys
+pvs:    .word 0                   ; pairlis: values
+pbase:  .word 0                   ; pairlis: base environment
+pv1:    .word 0                   ; pairlis: a value
+pk2:    .word 0                   ; pairlis: rest of keys
+pv2:    .word 0                   ; pairlis: rest of values
+ask:    .word 0                   ; assoc: key
+asl:    .word 0                   ; assoc: list cursor
+aspair: .word 0                   ; assoc: matched pair
+roots_end:
+
+; --- non-root locals (raw values: counters, addresses, chars, flags) -------
+found:  .word 0                   ; assoc: hit flag
+
+; eval numeric scratch
+na:     .word 0
+nb:     .word 0
+nr:     .word 0
+numok:  .word 0
+msa:    .word 0                   ; ev_mul: sign of operand A (1 = negative)
+msb:    .word 0                   ; ev_mul: sign of operand B
+
+; eval locals
+ex:     .word 0                   ; expression under evaluation (consumed
+                                  ; immediately, never live across a cons)
+
+; reader locals
+rc:      .word 0
+ni:      .word 0
+nptr:    .word 0
+nameptr: .word 0
+srcend:  .word 0
+deof:    .word 0
+nck:     .word 0                  ; number scan/parse cursor
+ncnt:    .word 0
+nchr:    .word 0
+nacc:    .word 0                  ; number accumulator
+nsign:   .word 0                  ; reader: 1 if the token has a leading '-'
+
+; printer locals
+pox:    .word 0
+pocur:  .word 0
+pod:    .word 0
+pfv:    .word 0                   ; fixnum value being printed
+
+; intern / streq locals
+iidx:     .word 0
+slptr:    .word 0
+iref:     .word 0
+sea:      .word 0
+seb:      .word 0
+srcp:     .word 0
+ich:      .word 0
+dstp:     .word 0
+car_addr: .word 0
+cdr_addr: .word 0
+consp:    .word 0
+cnw:      .word 0                 ; cons: space-check scratch
+pa:       .word 0
+pb:       .word 0
+ca:       .word 0
+cb:       .word 0
+
+; GC scratch (raw)
+gp:     .word 0                   ; root/stack/scan pointer
+gv:     .word 0                   ; value loaded from a cell
+gtmp:   .word 0                   ; flip scratch
+fwv:    .word 0                   ; forward: input value
+fwr:    .word 0                   ; forward: result value
+fwa:    .word 0                   ; forward: old cell address
+fwc:    .word 0                   ; forward: old car
+fwt:    .word 0                   ; forward: candidate to-space address
+fwx:    .word 0                   ; forward: word-address scratch
+fwd:    .word 0                   ; forward: old cdr
+
+namebuf: .fill 40, 0

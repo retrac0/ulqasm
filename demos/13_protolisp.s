@@ -1,4 +1,7 @@
-; 13_lisp.s -- a very small symbolic Lisp interpreter for ULQ.
+; 13_protolisp.s -- a very small symbolic Lisp interpreter for ULQ.
+;
+; The proto-Lisp: the purely symbolic predecessor of the typed interpreter in
+; the top-level lisp/ directory (which adds fixnums and a copying collector).
 ;
 ; A McCarthy-style metacircular evaluator. The ONLY data types are the
 ; symbol and the cons cell (and nil, the empty list). There are no numbers

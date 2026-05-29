@@ -681,8 +681,8 @@ Annotated demonstration programs live in [demos/](demos/), each one starting wit
 | [10_fib.s](demos/10_fib.s) | Recursive Fibonacci using the data stack as a save area |
 | [11_bubblesort.s](demos/11_bubblesort.s) | Bubble sort with pointer arithmetic (indirect load/store) |
 | [12_monitor.s](demos/12_monitor.s) | Interactive machine-language monitor (hex/decimal dump, disasm, load, write, string, fill, copy, test, sum, run) with prefix-abbreviated word commands over UART |
-| [13_lisp.s](demos/13_lisp.s) | A small symbolic Lisp interpreter: tagged-pointer cons cells, interned symbols, a recursive-descent reader, and a McCarthy-style `eval`/`apply` REPL over UART |
-| [14_lisp_typed.s](demos/14_lisp_typed.s) | The Lisp extended with an immediate `fixnum` type (`+ - * / mod = <`) and a two-semispace stop-and-copy (Cheney) garbage collector in place of the bump-only heap |
+| [13_protolisp.s](demos/13_protolisp.s) | A small symbolic Lisp interpreter: tagged-pointer cons cells, interned symbols, a recursive-descent reader, and a McCarthy-style `eval`/`apply` REPL over UART |
+| [lisp/lisp.s](lisp/lisp.s) | The Lisp extended with an immediate signed `fixnum` type (`+ - * / mod = <`) and a two-semispace stop-and-copy (Cheney) garbage collector in place of the bump-only heap. Split across modules in the top-level `lisp/` directory |
 
 For the patterns these demos illustrate — and how to compose them into larger programs
 without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
@@ -826,7 +826,7 @@ See [demos/05_indirect.s](demos/05_indirect.s) for the basic idiom and
 
 ### 7.3 A Symbolic Lisp Interpreter
 
-[demos/13_lisp.s](demos/13_lisp.s) is a self-contained McCarthy-style Lisp built
+[demos/13_protolisp.s](demos/13_protolisp.s) is a self-contained McCarthy-style Lisp built
 entirely from the primitives above — STC words, the data stack as a recursion save
 area, indirect load/store, and UART line input. It is the largest single composition
 of the toolchain's idioms and a useful worked example of a heap-allocating,
@@ -895,7 +895,7 @@ are computed by appending and counting tally lists and splitting at ten; `plus`,
 Load it and use it by piping the file (then your own expressions) into the interpreter:
 
 ```text
-$ { cat demos/decimal.lisp; echo "(times '((i)(i i)) '((i)(i i)))"; } | sim demos/13_lisp.bin
+$ { cat demos/decimal.lisp; echo "(times '((i)(i i)) '((i)(i i)))"; } | sim demos/build/13_protolisp.bin
 ...                                  ; (echoes each define's name)
 ((i) (i i i i) (i i i i))            ; 12 * 12 = 144, most-significant digit first
 ```
@@ -905,28 +905,44 @@ freely and there is no garbage collector, so a session of multiplications needs 
 
 ### 7.4 A Typed Lisp with a Copying Collector
 
-[demos/14_lisp_typed.s](demos/14_lisp_typed.s) is a full rewrite of §7.3 that keeps the
-`eval`/`apply` core and the recursive-descent reader but adds two things the symbolic
-interpreter lacks: a real **fixnum** type and a genuine **garbage collector**. Where
-13_lisp grows its heap forever (fine for a one-shot session, fatal for a long-running
-one), 14_lisp_typed allocates into one of two semispaces and reclaims dead cells by
+The interpreter in the top-level [lisp/](lisp/) directory is a full rewrite of §7.3 that
+keeps the `eval`/`apply` core and the recursive-descent reader but adds two things the
+symbolic interpreter lacks: a real **fixnum** type and a genuine **garbage collector**.
+Where 13_protolisp grows its heap forever (fine for a one-shot session, fatal for a
+long-running one), it allocates into one of two semispaces and reclaims dead cells by
 copying the live ones to the other half when the active half fills.
 
+It is split across modules, all `%include`d by the entry file [lisp/lisp.s](lisp/lisp.s):
+`data.s` (state, constants, the GC root block), `repl.s` (entry + read/eval/print loop),
+`symbols.s` (interning), `gc.s` (the allocator and collector), `primitives.s` (cons-cell
+access), `eval.s` (the evaluator, special forms, and fixnum arithmetic), `reader.s`,
+`printer.s`, and `strings.s`. Assemble it with `cd lisp && make` (or
+`ulqas lisp/lisp.s -o lisp.bin`).
+
 **The type set.** Every Lisp object is one 32-bit tagged word. The tags are chosen so
-the cheap tests of 13_lisp survive unchanged and only cons cells are ever relocated:
+the cheap tests of 13_protolisp survive unchanged and only cons cells are ever relocated:
 
 | Kind | Encoding | Range | Test |
 | --- | --- | --- | --- |
 | `nil` | `0` | `0` | `bz x` |
 | symbol | interned name address | `[0x4000, 0x3FFFFFFF]` | falls through |
-| fixnum | `value \| 0x40000000` | `[0x40000000, 0x7FFFFFFF]` | `fixtag <= x < sign_bias` |
+| fixnum | `(value & 0x3FFFFFFF) \| 0x40000000` | `[0x40000000, 0x7FFFFFFF]` | `fixtag <= x < sign_bias` |
 | cons | `cell_addr \| 0x80000000` | `>= 0x80000000` | `bge x, sign_bias` |
 
-A fixnum carries a 30-bit unsigned payload. Arithmetic (`+ - * / mod`) is modulo 2^30
-(results are masked to 30 bits, so e.g. `(- 0 1)` is `1073741823`); `=` and `<` return
-`t`/`nil`. There are no negative literals, so `-` is the subtraction operator. Because
-equal fixnums are identical words, `eq` and `atom` need no special cases, and symbols
-are still just interned addresses (so `t`/`nil` keep working as before).
+A fixnum carries a 30-bit two's-complement payload (bit 29 is the sign), giving the range
+`-2^29 .. 2^29-1`. Arithmetic (`+ - * / mod`) is modulo 2^30 and wraps as two's
+complement; `/` truncates toward zero and `mod` takes the sign of the dividend. `=` and
+`<` return `t`/`nil`, with `<` a signed comparison. A token like `-5` reads as a negative
+literal, but a lone `-` is the subtraction operator. Because equal fixnums are identical
+words, `eq` and `atom` need no special cases, and symbols are still just interned
+addresses (so `t`/`nil` keep working as before).
+
+Internally the operators sign-extend the 30-bit payload to a full machine word before
+computing, then re-mask to 30 bits: `+`/`-` work directly on the low bits, `/`/`mod` use
+the host's signed `idiv`/`imod`, and `<` uses a signed branch. Multiplication is the one
+special case — the library `mul` is repeated addition that loops over its second operand,
+so the evaluator multiplies the operand *magnitudes* (looping over the smaller) and then
+reapplies the sign, which keeps `(* x -1)` cheap instead of spinning ~2^30 times.
 
 **Memory map.** The low cells, symbol table, and stacks are unchanged; the old single
 heap (`0x80000..0xFFFFF`) is split into two equal semispaces:
@@ -967,15 +983,16 @@ the callers in this interpreter always stash their live values on `dstk` before 
 relocated by a collection triggered inside that very `cons`).
 
 ```text
-$ printf '(define sq (lambda (x) (* x x)))\n(sq 99)\n' | sim demos/14_lisp_typed.bin
+$ printf '(define sq (lambda (x) (* x x)))\n(sq 99)\n' | sim lisp/build/lisp.bin
 sq
 9801
 ```
 
-**Limitations.** Fixnums are 30-bit unsigned with wraparound (no bignums, no negatives);
+**Limitations.** Fixnums are 30-bit signed with wraparound (`-2^29 .. 2^29-1`, no bignums);
 multiplication uses the library's repeated-addition routine, so its cost grows with the
-second operand (keep factors small). Splitting the heap halves the cells available per
-cycle versus 13_lisp, but the point of the demo is reclamation, not raw capacity.
+smaller factor's magnitude (keep factors small). Splitting the heap halves the cells
+available per cycle versus 13_protolisp, but the point of the demo is reclamation, not raw
+capacity.
 
 ---
 

@@ -1,8 +1,8 @@
-; decimal.lisp -- symbolic decimal arithmetic for the demos/13_lisp.s
+; decimal.lisp -- symbolic decimal arithmetic for the demos/13_protolisp.s
 ; interpreter.  Load it by piping this file (followed by your own
 ; expressions) into the interpreter, e.g.
 ;
-;     cat demos/decimal.lisp - | sim demos/13_lisp.bin
+;     cat demos/decimal.lisp - | sim demos/build/13_protolisp.bin
 ;
 ; Representation (everything is symbolic -- no numbers, no other types):
 ;   * a DIGIT is a list of 0..9 tally symbols `i`, so its value is its length:

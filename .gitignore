@@ -1,3 +1,4 @@
 dist-newstyle/*
 demos/build/*
+lisp/build/*
 sim/sim
