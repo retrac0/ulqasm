@@ -226,9 +226,7 @@ ev_num_t:
     rets
 ev_numerr:
     set pptr, [str_err_num]
-    call puts
-    rv, zero, zero
-    rets
+    jmp raise
 
 ev_putc:                           ; (putc N) -- emit one character, return nil
     arg1, rst, zero
@@ -374,9 +372,7 @@ apply:
     rets
 ap_err:
     set pptr, [str_err_fn]
-    call puts
-    rv, zero, zero
-    rets
+    jmp raise
 
 ; pairlis: rv = ((k1.v1) (k2.v2) ... . pbase) pairing keys `pks` with values
 ; `pvs`, prepended onto the base environment `pbase`.

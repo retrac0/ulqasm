@@ -39,7 +39,7 @@ print_obj:
 po_fix:
     sub pfv, pox, fixtag           ; 30-bit payload
     blt pfv, fsign, po_fix_mag     ; bit 29 clear -> non-negative
-    set pchr, [CH_MINUS]           ; '-'
+    set pchr, ['-']
     call putc
     neg pfv, pfv                   ; magnitude = (-payload) mod 2^30
     and pfv, pfv, mask30
@@ -51,7 +51,7 @@ po_nil:
     call puts
     rets
 po_cons:
-    set pchr, [CH_LPAREN]          ; '('
+    set pchr, ['(']
     call putc
     pocur, pox, zero
 po_loop:
@@ -66,21 +66,21 @@ po_loop:
     pod, rv, zero
     bz pod, po_close
     bcons pod, po_more
-    set pchr, [CH_SPACE]           ; improper list: " . "
+    set pchr, [' ']                ; improper list: " . "
     call putc
-    set pchr, [CH_DOT]
+    set pchr, ['.']
     call putc
-    set pchr, [CH_SPACE]
+    set pchr, [' ']
     call putc
     pox, pod, zero
     call print_obj
     jmp po_close
 po_more:
-    set pchr, [CH_SPACE]           ; ' '
+    set pchr, [' ']
     call putc
     pocur, pod, zero
     jmp po_loop
 po_close:
-    set pchr, [CH_RPAREN]          ; ')'
+    set pchr, [')']
     call putc
     rets

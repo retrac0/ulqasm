@@ -18,7 +18,8 @@ heap_end:     .word 0             ; fromspace + SEMISIZE (set by init)
 tofence:      .word 0             ; tospace + SEMISIZE (set during a collection)
 gc_scan:      .word 0             ; Cheney scan cursor
 semisize:     .word SEMISIZE
-dstk_top:     .word DSTACK_TOP
+dstk_top:     .word DSTACK_TOP    ; empty-level data-stack pointer (error reset)
+rstk_top:     .word RSTACK_TOP    ; empty-level return-stack pointer (error reset)
 fixtag:       .word 0x40000000    ; fixnum tag bit (also 2^30, the wrap modulus)
 mask30:       .word 0x3FFFFFFF    ; low 30 bits (fixnum payload mask)
 fsign:        .word 0x20000000    ; payload sign bit (bit 29 of a 30-bit fixnum)

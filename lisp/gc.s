@@ -17,9 +17,12 @@ cons:
     inc cnw
     inc cnw
     ble cnw, heap_end, cons_do
+    ; Out of memory even after a collection: abandon this form rather than
+    ; halting the whole session. Unwinding to the REPL drops the data-stack
+    ; roots of the in-progress computation, so the next allocation's collection
+    ; may well find room again.
     set pptr, [str_oom]
-    call puts
-    halt
+    jmp raise
 cons_do:
     mov consp, cons_free
     st consp, arg1

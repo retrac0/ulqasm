@@ -14,8 +14,22 @@ repl_loop:
     call eval
     pox, rv, zero
     call print_obj
-    set pchr, [CH_LF]
+    set pchr, ['\n']
     call putc
     jmp repl_loop
 repl_quit:
     halt
+
+; raise: report a runtime error and abandon the current evaluation. Prints the
+; message at `pptr` (e.g. str_err_num), then unwinds straight back to the REPL
+; top instead of letting a half-finished computation return junk. Both stacks
+; are reset to empty: this discards the abandoned return frames AND clears any
+; live values still parked on the data stack -- important because the data
+; stack is a GC root, so leaving them would keep garbage reachable. The global
+; environment, symbol table, and reader position are untouched, so the session
+; continues with the next form. Does not return (entered via `jmp`).
+raise:
+    call puts
+    mov dstk, dstk_top
+    mov rstk, rstk_top
+    jmp repl_loop

@@ -1002,6 +1002,16 @@ make mandelbrot` (or `cat lisp/mandelbrot.lisp | sim lisp/build/lisp.bin`). It i
 fixed-point math in an interpreted Lisp on a one-instruction machine costs roughly ten
 seconds per row — but it produces a recognizable cardioid-and-bulb image.
 
+**Errors.** A runtime error -- a non-number passed to arithmetic, applying a non-function,
+or a heap that is full even after a collection -- funnels through a single `raise` routine.
+It prints a one-line message (`ERR: not a number`, `ERR: not a function`, `ERR: heap
+exhausted`) and then unwinds non-locally back to the REPL, resetting both the data and
+return stacks to empty. The half-finished computation is abandoned (no partial result is
+printed) but the global environment, symbol table, and input position survive, so the
+session simply continues with the next form. Resetting the data stack also clears the
+abandoned computation's GC roots; for the heap-exhausted case that means the next
+allocation's collection may reclaim enough to carry on, instead of halting the machine.
+
 **Limitations.** Fixnums are 30-bit signed with wraparound (`-2^29 .. 2^29-1`, no bignums)
 and there is no rational or floating-point type, so anything fractional must be done in
 fixed point by hand (see the demo). Splitting the heap halves the cells available per cycle

@@ -126,6 +126,12 @@
 ;     (bcons / bncons / bfixc / bnfix / tag_fixnum / tag_cons / untag_cons), so
 ;     the tag scheme lives in one place.
 ;
+;   * Runtime errors funnel through `raise` (repl.s): it prints a message and
+;     unwinds non-locally to the REPL top, resetting BOTH stacks to empty.
+;     A handler reports an error with `set pptr, [str_...]` then `jmp raise`
+;     (never `call` -- raise does not return). Because the unwind clears the
+;     data stack, it also clears the abandoned computation's GC roots.
+;
 ; ----------------------------------------------------------------------------
 
 ; Enlarge the data/return stacks well past lib/stack.s's 4 KW defaults: the
@@ -144,20 +150,6 @@
 %define SEMISPACE0 0x80000
 %define SEMISPACE1 0xC0000
 %define SEMISIZE   0x40000
-
-; Character codes used by the reader and printer (clearer than bare litpool
-; numbers like [40]). Substituted before litpool assignment, so e.g.
-; [CH_LPAREN] is identical to [40].
-%define CH_LF      10        ; '\n'
-%define CH_SPACE   32        ; ' '
-%define CH_QUOTE   39        ; '\''
-%define CH_LPAREN  40        ; '('
-%define CH_RPAREN  41        ; ')'
-%define CH_MINUS   45        ; '-'
-%define CH_DOT     46        ; '.'
-%define CH_0       48        ; '0'
-%define CH_9       57        ; '9'
-%define CH_SEMI    59        ; ';'
 
 %include "data.s"
 %include "types.s"
