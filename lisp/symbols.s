@@ -61,6 +61,13 @@ init_syms:
     set nameptr, [s_lt]
     call intern
     sym_lt, rv, zero
+    set nameptr, [s_putc]
+    call intern
+    sym_putc, rv, zero
+    ; Freeze the special-form / user-symbol boundary: every name interned from
+    ; here on (i.e. from user input) lands at usr_sym_min or above, which lets
+    ; eval route function applications without scanning the special-form table.
+    usr_sym_min, sym_free, zero
     ; genv = ( (t . t) )
     arg1, sym_t, zero
     arg2, sym_t, zero

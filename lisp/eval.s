@@ -32,22 +32,30 @@ ev_cons:
     arg1, ex, zero
     call cdr
     rst, rv, zero
-    beq opp, sym_quote,  ev_quote
-    beq opp, sym_atom,   ev_atom
-    beq opp, sym_eq,     ev_eq
-    beq opp, sym_car,    ev_car
-    beq opp, sym_cdr,    ev_cdr
-    beq opp, sym_cons,   ev_consf
-    beq opp, sym_cond,   ev_condf
-    beq opp, sym_define, ev_define
-    beq opp, sym_lambda, ev_lambda
+    ; Fast path: every special-form symbol is interned before any user code
+    ; runs, so they all sit below usr_sym_min. An operator at or above that
+    ; boundary (a user-defined name) -- or any non-symbol -- is a function
+    ; application, so we skip the whole dispatch chain for the common case.
+    bge opp, usr_sym_min, ev_apply
+    ; Special forms, hottest first: arithmetic and comparison dominate the
+    ; inner loops of real programs, cond is next, then the structural forms.
     beq opp, sym_add,    ev_add
     beq opp, sym_sub,    ev_sub
     beq opp, sym_mul,    ev_mul
     beq opp, sym_div,    ev_div
-    beq opp, sym_mod,    ev_mod
-    beq opp, sym_numeq,  ev_numeq
     beq opp, sym_lt,     ev_lt
+    beq opp, sym_numeq,  ev_numeq
+    beq opp, sym_cond,   ev_condf
+    beq opp, sym_car,    ev_car
+    beq opp, sym_cdr,    ev_cdr
+    beq opp, sym_cons,   ev_consf
+    beq opp, sym_quote,  ev_quote
+    beq opp, sym_atom,   ev_atom
+    beq opp, sym_eq,     ev_eq
+    beq opp, sym_mod,    ev_mod
+    beq opp, sym_define, ev_define
+    beq opp, sym_lambda, ev_lambda
+    beq opp, sym_putc,   ev_putc
     jmp ev_apply
 
 ev_quote:                          ; (quote X) -> X
@@ -205,6 +213,16 @@ ev_num_t:
 ev_numerr:
     set pptr, [str_err_num]
     call puts
+    rv, zero, zero
+    rets
+
+ev_putc:                           ; (putc N) -- emit one character, return nil
+    arg1, rst, zero
+    call car
+    ex, rv, zero
+    call eval                      ; rv = evaluated argument (a fixnum)
+    sub pchr, rv, fixtag           ; payload -> pchr (low byte goes to UART)
+    call putc
     rv, zero, zero
     rets
 

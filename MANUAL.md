@@ -939,10 +939,11 @@ addresses (so `t`/`nil` keep working as before).
 
 Internally the operators sign-extend the 30-bit payload to a full machine word before
 computing, then re-mask to 30 bits: `+`/`-` work directly on the low bits, `/`/`mod` use
-the host's signed `idiv`/`imod`, and `<` uses a signed branch. Multiplication is the one
-special case — the library `mul` is repeated addition that loops over its second operand,
-so the evaluator multiplies the operand *magnitudes* (looping over the smaller) and then
-reapplies the sign, which keeps `(* x -1)` cheap instead of spinning ~2^30 times.
+the host's signed `idiv`/`imod`, `<` uses a signed branch, and `*` multiplies the operand
+*magnitudes* and reapplies the sign. The underlying `lmul` ([lib/arith.s](lib/arith.s)) is
+a binary shift-and-add loop (≈32 iterations regardless of operand size), not repeated
+addition, so multiplication is cheap even for large factors — which is what makes the
+fixed-point arithmetic in the Mandelbrot demo below feasible.
 
 **Memory map.** The low cells, symbol table, and stacks are unchanged; the old single
 heap (`0x80000..0xFFFFF`) is split into two equal semispaces:
@@ -988,11 +989,21 @@ sq
 9801
 ```
 
-**Limitations.** Fixnums are 30-bit signed with wraparound (`-2^29 .. 2^29-1`, no bignums);
-multiplication uses the library's repeated-addition routine, so its cost grows with the
-smaller factor's magnitude (keep factors small). Splitting the heap halves the cells
-available per cycle versus 13_protolisp, but the point of the demo is reclamation, not raw
-capacity.
+**Output and the Mandelbrot demo.** Alongside the structural primitives the evaluator adds
+one side-effecting primitive, `(putc N)`, which writes the low byte of fixnum `N` to the
+UART and returns `nil`. With it (and a tiny `(define begin (lambda (a b) b))` to sequence
+side effects) the interpreter can draw to the terminal. [lisp/mandelbrot.lisp](lisp/mandelbrot.lisp)
+renders the Mandelbrot set as ASCII art using fixed-point arithmetic (a scale of `S=4096`,
+so a "real" number `r` is stored as the fixnum `round(r·S)`): escape-time iteration with
+`maxiter` steps, mapping the final count to a shading character. Run it with `cd lisp &&
+make mandelbrot` (or `cat lisp/mandelbrot.lisp | sim lisp/build/lisp.bin`). It is slow —
+fixed-point math in an interpreted Lisp on a one-instruction machine costs roughly ten
+seconds per row — but it produces a recognizable cardioid-and-bulb image.
+
+**Limitations.** Fixnums are 30-bit signed with wraparound (`-2^29 .. 2^29-1`, no bignums)
+and there is no rational or floating-point type, so anything fractional must be done in
+fixed point by hand (see the demo). Splitting the heap halves the cells available per cycle
+versus 13_protolisp, but the point of the demo is reclamation, not raw capacity.
 
 ---
 

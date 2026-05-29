@@ -17,7 +17,7 @@ BUILD   := build
 MODULES := $(wildcard *.s)
 LIB_ALL := $(wildcard ../lib/*.s)
 
-.PHONY: all run clean help
+.PHONY: all run mandelbrot clean help
 
 all: $(BUILD)/lisp.bin
 
@@ -30,9 +30,14 @@ $(BUILD):
 run: $(BUILD)/lisp.bin
 	$(SIM) $(BUILD)/lisp.bin
 
+# Render the Mandelbrot set (takes a while -- it is fixed-point math in an
+# interpreted Lisp on a simulated one-instruction machine).
+mandelbrot: $(BUILD)/lisp.bin
+	cat mandelbrot.lisp | $(SIM) $(BUILD)/lisp.bin
+
 clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, clean"
+	@echo "Targets: all (default), run, mandelbrot, clean"
 	@echo "Assemble lisp.s (which %includes data/repl/symbols/gc/primitives/eval/reader/printer/strings)"

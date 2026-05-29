@@ -6,6 +6,8 @@
 ; runtime state / GC bookkeeping (raw values -- NOT scanned as roots)
 sym_free:     .word SYMARENA      ; next free byte address in SYMARENA
 sym_count:    .word 0             ; number of interned symbols
+usr_sym_min:  .word 0             ; first post-init symbol address: operators
+                                  ; below this are special forms (set by init)
 symlist_base: .word SYMLIST
 namebuf_base: .word namebuf
 
@@ -43,6 +45,7 @@ sym_div:      .word 0
 sym_mod:      .word 0
 sym_numeq:    .word 0
 sym_lt:       .word 0
+sym_putc:     .word 0
 
 ; --- GC root block: object-holding cells, scanned in place by the collector.
 ; Every cell here always holds nil or a valid tagged object, never raw scratch.

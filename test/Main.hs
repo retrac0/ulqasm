@@ -1127,6 +1127,22 @@ lispTypedTests =
         ("(define fact (lambda (n) (cond ((= n 0) 1)"
           ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n(fact 6)\n")
         "fact\n120\n720\n"
+  , testCase "typed: putc emits raw characters" $
+      -- Each top-level putc emits its byte, then the REPL prints its nil result.
+      assertDemoIO "lisp/lisp.s" 5000000 "(putc 65)(putc 66)(putc 10)\n"
+        "Anil\nBnil\n\nnil\n"
+  , testCase "typed: putc + begin sequence side effects" $
+      -- begin (a b) returns b after evaluating both left to right, so nested
+      -- begins drive a sequence of putc side effects -- the mechanism the
+      -- Mandelbrot renderer uses to draw a row character by character.
+      assertDemoIO "lisp/lisp.s" 5000000
+        ("(define begin (lambda (a b) b))\n"
+          ++ "(begin (putc 88) (begin (putc 89) (putc 90)))\n")
+        "begin\nXYZnil\n"
+  , testCase "typed: fast multiply yields correct large products" $
+      assertDemoIO "lisp/lisp.s" 5000000
+        "(* 12345 6789)\n(* 20000 20000)\n(/ (* 1000 1000) 7)\n"
+        "83810205\n400000000\n142857\n"
   , testCase "typed: copying GC reclaims across many allocations" $
       -- Tiny 1024-cell semispaces make the collector fire repeatedly while we
       -- build and measure lists; correct results prove that live conses are

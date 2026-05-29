@@ -19,19 +19,32 @@
 ; Each routine is self-contained except for idivmod, which calls udivmod
 ; and saves ra in idra across the call.
 
-; --- lmul: lma = lma * lmb (unsigned), lmb cleared ----------------------
+; --- lmul: lma = lma * lmb (unsigned, mod 2^32), lmb cleared ------------
+;
+; Binary shift-and-add: walk lmb's bits MSB-first via pow2_table (the same
+; table udivmod uses). Each step shifts the accumulator left one place and adds
+; the multiplicand when the corresponding bit of lmb is set. This is O(32)
+; regardless of operand size -- unlike a repeated-addition loop, whose cost is
+; the magnitude of an operand. The result (mod 2^32) is identical.
 
 lmul:
-    mov lmi, lma
-    lmp, zero, zero
+    lmp, zero, zero                ; product accumulator
+    lmi, zero, zero                ; bit index 0..31
 lmul_loop:
-    beq lmb, zero, lmul_done
-    add lmp, lmp, lmi
-    dec lmb
+    bge lmi, [32], lmul_done
+    add tmps, [pow2_table], lmi
+    lmul_ld+1, tmps, zero
+lmul_ld:
+    lbt, 0, zero                   ; lbt = pow2_table[lmi] = 2^(31-lmi)
+    add lmp, lmp, lmp              ; accumulator <<= 1
+    blt lmb, lbt, lmul_skip        ; top remaining bit of lmb clear?
+    sub lmb, lmb, lbt              ; clear it
+    add lmp, lmp, lma              ; and add the multiplicand
+lmul_skip:
+    inc lmi
     jmp lmul_loop
 lmul_done:
     mov lma, lmp
-    lmb, zero, zero
     lmul0+3, ra, zero, lmul0
 lmul0:
     zero, zero, zero, 0
