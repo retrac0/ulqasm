@@ -2,7 +2,7 @@
 module Main (main) where
 
 import Control.Monad (forM_)
-import Data.List (isSuffixOf)
+import Data.List (isInfixOf, isSuffixOf)
 import qualified Data.ByteString as BS
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
@@ -124,6 +124,36 @@ assertDemoIODefs path defs maxCycles input expectedOutput = do
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))
     Right ar -> assertSimOnWords (arWords ar) maxCycles input [] expectedOutput
+
+-- | Pipe a Lisp script file into the typed interpreter and check UART output.
+assertDemoLispFile :: Int -> FilePath -> String -> Assertion
+assertDemoLispFile maxCycles script expectedOutput = do
+  src <- readFile script
+  assertDemoIO "lisp/lisp.s" maxCycles src expectedOutput
+
+-- | Run tests.lisp and require fail-count == 0 with no (fail ...) lines.
+assertLispTestSuite :: FilePath -> Int -> Assertion
+assertLispTestSuite script maxCycles = do
+  src <- readFile script
+  r <- assembleFile oisc32Target "lisp/lisp.s" ["demos"] M.empty
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar ->
+      case simulate maxCycles (arWords ar) src of
+        SimError msg -> assertFailure ("simulator error: " ++ msg)
+        SimMaxCycles {} ->
+          assertFailure "simulator exceeded max cycles without halting"
+        SimOK { srOutput = out } -> do
+          let ls = lines out
+          if null ls
+            then assertFailure "tests.lisp produced no output"
+            else last ls @?= "0"
+          assertBool
+            ("failures in tests.lisp output:\n" ++ out)
+            (not ("(fail " `isInfixOf` out))
+  where
+    assertBool msg False = assertFailure msg
+    assertBool _   True  = return ()
 
 -- | Assemble a test fixture in test/fixtures/, simulate, and check UART output.
 assertFixtureIO :: FilePath -> Int -> String -> Assertion
@@ -1199,6 +1229,28 @@ lispTypedTests =
           ++ " (t (cons n (build (- n 1)))))))\n"
           ++ "(len (build 300))\n(len (build 300))\n(len (build 300))\n(build 5)\n")
         "len\nbuild\n300\n300\n300\n(5 4 3 2 1)\n"
+  , testCase "typed: tests.lisp self-checking suite passes" $
+      assertLispTestSuite "lisp/tests.lisp" 100000000
+  , testCase "typed: meta_eval.lisp metacircular demo" $
+      assertDemoLispFile 100000000 "lisp/meta_eval.lisp"
+        ( unlines
+            [ "begin"
+            , "assoc"
+            , "pairlis"
+            , "mevlist"
+            , "mevcon"
+            , "mapply"
+            , "meval"
+            , "(a b c)"
+            , "42"
+            , "(3 . 4)"
+            , "done"
+            , "more"
+            , "((7 . 7) 7 . 7)"
+            , "99"
+            , "(3 . 4)"
+            ]
+        )
   ]
 
 -- ---------------------------------------------------------------------------

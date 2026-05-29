@@ -3,6 +3,9 @@
 # Targets:
 #   make            assemble lisp.s into build/lisp.bin
 #   make run        assemble and start the REPL in the simulator
+#   make test       run the self-checking tests.lisp suite
+#   make meta-eval  run the metacircular evaluator demo
+#   make mandelbrot  render the Mandelbrot ASCII demo
 #   make clean      remove build/
 #
 # Tool paths are discovered automatically. Override on the command line:
@@ -17,7 +20,7 @@ BUILD   := build
 MODULES := $(wildcard *.s)
 LIB_ALL := $(wildcard ../lib/*.s)
 
-.PHONY: all run mandelbrot clean help
+.PHONY: all run mandelbrot test meta-eval clean help
 
 all: $(BUILD)/lisp.bin
 
@@ -35,9 +38,17 @@ run: $(BUILD)/lisp.bin
 mandelbrot: $(BUILD)/lisp.bin
 	cat mandelbrot.lisp | $(SIM) $(BUILD)/lisp.bin
 
+# Self-checking Lisp test suite (fail-count on the last line must be 0).
+test: $(BUILD)/lisp.bin
+	cat tests.lisp | $(SIM) $(BUILD)/lisp.bin
+
+# Metacircular evaluator demo (meval written in Lisp).
+meta-eval: $(BUILD)/lisp.bin
+	cat meta_eval.lisp | $(SIM) $(BUILD)/lisp.bin
+
 clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, mandelbrot, clean"
+	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, clean"
 	@echo "Assemble lisp.s (which %includes data/repl/symbols/gc/primitives/eval/reader/printer/strings)"
