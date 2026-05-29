@@ -116,6 +116,15 @@ assertDemoIO path maxCycles input expectedOutput = do
     Left e -> assertFailure (T.unpack (formatAsmError e))
     Right ar -> assertSimOnWords (arWords ar) maxCycles input [] expectedOutput
 
+-- | Like assertDemoIO but passes extra %define overrides to the assembler
+-- (e.g. to shrink a heap so a demo exercises a code path more cheaply).
+assertDemoIODefs :: FilePath -> [(T.Text, T.Text)] -> Int -> String -> String -> Assertion
+assertDemoIODefs path defs maxCycles input expectedOutput = do
+  r <- assembleFile oisc32Target path ["demos"] (M.fromList defs)
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar -> assertSimOnWords (arWords ar) maxCycles input [] expectedOutput
+
 -- | Assemble a test fixture in test/fixtures/, simulate, and check UART output.
 assertFixtureIO :: FilePath -> Int -> String -> Assertion
 assertFixtureIO path maxCycles expectedOutput = do
@@ -226,6 +235,7 @@ main =
       , testGroup "monitor"    monitorTests
       , testGroup "lisp"       lispTests
       , testGroup "lisp-decimal" lispDecimalTests
+      , testGroup "lisp-typed" lispTypedTests
       , testGroup "sim-ext"    simExtTests
       , testGroup "listing"    listingTests
       ]
@@ -1064,6 +1074,50 @@ lispDecimalTests =
           , "((i) (i i i i) (i i i i))"     -- 12*12 prints as 144
           , "t", "t", "t", "t", "t", "t", "t", "t", "t"
           ])
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Typed Lisp with a copying collector (demos/14_lisp_typed.s)
+-- ---------------------------------------------------------------------------
+
+lispTypedTests :: [TestTree]
+lispTypedTests =
+  [ testCase "typed: fixnums read and print" $
+      assertDemoIO "demos/14_lisp_typed.s" 5000000 "42\n0\n7\n" "42\n0\n7\n"
+  , testCase "typed: addition and subtraction" $
+      assertDemoIO "demos/14_lisp_typed.s" 5000000 "(+ 2 3)\n(- 10 4)\n" "5\n6\n"
+  , testCase "typed: multiplication, division, modulo" $
+      assertDemoIO "demos/14_lisp_typed.s" 5000000
+        "(* 6 7)\n(/ 20 3)\n(mod 20 3)\n" "42\n6\n2\n"
+  , testCase "typed: subtraction wraps modulo 2^30" $
+      assertDemoIO "demos/14_lisp_typed.s" 5000000 "(- 0 1)\n" "1073741823\n"
+  , testCase "typed: comparisons return t / nil" $
+      assertDemoIO "demos/14_lisp_typed.s" 5000000
+        "(= 5 5)\n(= 5 6)\n(< 2 5)\n(< 5 2)\n" "t\nnil\nt\nnil\n"
+  , testCase "typed: eq and atom work on fixnums" $
+      assertDemoIO "demos/14_lisp_typed.s" 5000000
+        "(eq 3 3)\n(eq 3 4)\n(atom 5)\n(atom '(a))\n" "t\nnil\nt\nnil\n"
+  , testCase "typed: numbers mix with symbolic lists" $
+      assertDemoIO "demos/14_lisp_typed.s" 5000000
+        "(cons 1 (cons 'a nil))\n(car '(7 8 9))\n(cdr '(7 8 9))\n"
+        "(1 a)\n7\n(8 9)\n"
+  , testCase "typed: recursive factorial returns a number" $
+      assertDemoIO "demos/14_lisp_typed.s" 20000000
+        ("(define fact (lambda (n) (cond ((= n 0) 1)"
+          ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n(fact 6)\n")
+        "fact\n120\n720\n"
+  , testCase "typed: copying GC reclaims across many allocations" $
+      -- Tiny 1024-cell semispaces make the collector fire repeatedly while we
+      -- build and measure lists; correct results prove that live conses are
+      -- relocated and every reachable pointer is fixed up. The final (build 5)
+      -- prints a list that itself survived several collections.
+      assertDemoIODefs "demos/14_lisp_typed.s" [("SEMISIZE", "0x800")] 200000000
+        ("(define len (lambda (l) (cond ((eq l nil) 0)"
+          ++ " (t (+ 1 (len (cdr l)))))))\n"
+          ++ "(define build (lambda (n) (cond ((= n 0) nil)"
+          ++ " (t (cons n (build (- n 1)))))))\n"
+          ++ "(len (build 300))\n(len (build 300))\n(len (build 300))\n(build 5)\n")
+        "len\nbuild\n300\n300\n300\n(5 4 3 2 1)\n"
   ]
 
 -- ---------------------------------------------------------------------------

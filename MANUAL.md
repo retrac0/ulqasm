@@ -675,6 +675,7 @@ Annotated demonstration programs live in [demos/](demos/), each one starting wit
 | [11_bubblesort.s](demos/11_bubblesort.s) | Bubble sort with pointer arithmetic (indirect load/store) |
 | [12_monitor.s](demos/12_monitor.s) | Interactive machine-language monitor (hex/decimal dump, disasm, load, write, string, fill, copy, test, sum, run) with prefix-abbreviated word commands over UART |
 | [13_lisp.s](demos/13_lisp.s) | A small symbolic Lisp interpreter: tagged-pointer cons cells, interned symbols, a recursive-descent reader, and a McCarthy-style `eval`/`apply` REPL over UART |
+| [14_lisp_typed.s](demos/14_lisp_typed.s) | The Lisp extended with an immediate `fixnum` type (`+ - * / mod = <`) and a two-semispace stop-and-copy (Cheney) garbage collector in place of the bump-only heap |
 
 For the patterns these demos illustrate — and how to compose them into larger programs
 without spaghetti — see the **[ISA Programming Manual](ISA.md)**.
@@ -894,6 +895,80 @@ $ { cat demos/decimal.lisp; echo "(times '((i)(i i)) '((i)(i i)))"; } | sim demo
 
 This is what motivates the half-megaword heap: the tally representation allocates
 freely and there is no garbage collector, so a session of multiplications needs room.
+
+### 7.4 A Typed Lisp with a Copying Collector
+
+[demos/14_lisp_typed.s](demos/14_lisp_typed.s) is a full rewrite of §7.3 that keeps the
+`eval`/`apply` core and the recursive-descent reader but adds two things the symbolic
+interpreter lacks: a real **fixnum** type and a genuine **garbage collector**. Where
+13_lisp grows its heap forever (fine for a one-shot session, fatal for a long-running
+one), 14_lisp_typed allocates into one of two semispaces and reclaims dead cells by
+copying the live ones to the other half when the active half fills.
+
+**The type set.** Every Lisp object is one 32-bit tagged word. The tags are chosen so
+the cheap tests of 13_lisp survive unchanged and only cons cells are ever relocated:
+
+| Kind | Encoding | Range | Test |
+| --- | --- | --- | --- |
+| `nil` | `0` | `0` | `bz x` |
+| symbol | interned name address | `[0x4000, 0x3FFFFFFF]` | falls through |
+| fixnum | `value \| 0x40000000` | `[0x40000000, 0x7FFFFFFF]` | `fixtag <= x < sign_bias` |
+| cons | `cell_addr \| 0x80000000` | `>= 0x80000000` | `bge x, sign_bias` |
+
+A fixnum carries a 30-bit unsigned payload. Arithmetic (`+ - * / mod`) is modulo 2^30
+(results are masked to 30 bits, so e.g. `(- 0 1)` is `1073741823`); `=` and `<` return
+`t`/`nil`. There are no negative literals, so `-` is the subtraction operator. Because
+equal fixnums are identical words, `eq` and `atom` need no special cases, and symbols
+are still just interned addresses (so `t`/`nil` keep working as before).
+
+**Memory map.** The low cells, symbol table, and stacks are unchanged; the old single
+heap (`0x80000..0xFFFFF`) is split into two equal semispaces:
+
+| Region | Use |
+| --- | --- |
+| `0x80000..0xBFFFF` | semispace 0 |
+| `0xC0000..0xFFFFF` | semispace 1 |
+
+`SEMISIZE` is `0x40000` words (131072 two-word cells per half) and is overridable at
+assembly time (`-DSEMISIZE=...`) — the test suite shrinks it to make the collector fire
+cheaply. At any moment one half is live (the *fromspace*); the other is the reserve
+(*tospace*). The data stack and return stack are enlarged to 128 KW each so the deeply
+recursive evaluator has room.
+
+**Stop-and-copy collection (Cheney's algorithm).** `cons` is the only allocator and the
+only place a collection can start. It is reached only from contexts where every live
+object is reachable from the **root set**, which is exactly (a) a contiguous block of
+object-holding interpreter cells, scanned in place, and (b) the live region of the data
+stack `[dstk+1, DSTACK_TOP]` — every value this interpreter pushes there is a Lisp
+object, and the return stack holds only return addresses, so it is skipped. A collection:
+
+1. Aim the allocation/scan pointers at the empty tospace.
+2. `forward` every root: immediates (nil/symbol/fixnum) pass through untouched; a cons is
+   copied to tospace the first time it is seen, and its old car slot is overwritten with
+   a forwarding pointer (a "broken heart") so later references return the existing copy.
+   "Already forwarded" is detected by the old car pointing into the tospace range — no
+   dedicated tag bit is needed, because before a flip all live conses point into fromspace.
+3. Cheney-scan the freshly copied cells, forwarding each car and cdr, until the scan
+   cursor catches the allocation pointer.
+4. Swap the roles of from/tospace so future allocation continues in the space just filled.
+
+The collector uses no recursion (the scan is the iterative Cheney loop), which suits the
+OISC-32 target. The **root invariant** is the load-bearing correctness property: at every
+`cons` call site, all live objects are reachable from the root cells or the data stack, so
+the callers in this interpreter always stash their live values on `dstk` before calling
+`cons` (and read them back afterward, since `arg1`/`arg2` are themselves roots and may be
+relocated by a collection triggered inside that very `cons`).
+
+```text
+$ printf '(define sq (lambda (x) (* x x)))\n(sq 99)\n' | sim demos/14_lisp_typed.bin
+sq
+9801
+```
+
+**Limitations.** Fixnums are 30-bit unsigned with wraparound (no bignums, no negatives);
+multiplication uses the library's repeated-addition routine, so its cost grows with the
+second operand (keep factors small). Splitting the heap halves the cells available per
+cycle versus 13_lisp, but the point of the demo is reclamation, not raw capacity.
 
 ---
 

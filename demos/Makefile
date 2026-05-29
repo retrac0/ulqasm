@@ -22,7 +22,7 @@ LIB_CORE := ../lib/core.s
 LIB_STC  := ../lib/core.s ../lib/stc.s
 LIB_ALL  := $(wildcard ../lib/*.s)
 
-.PHONY: all run run_rpn run_rpn_stc run_monitor run_lisp run_lisp_decimal tools clean help $(NAMES)
+.PHONY: all run run_rpn run_rpn_stc run_monitor run_lisp run_lisp_decimal run_lisp_typed tools clean help $(NAMES)
 
 all: $(BINS)
 
@@ -49,6 +49,9 @@ $(BUILD)/12_monitor.bin: 12_monitor.s $(LIB_ALL) | $(BUILD)
 
 $(BUILD)/13_lisp.bin: 13_lisp.s $(LIB_ALL) | $(BUILD)
 	$(ULQAS) 13_lisp.s -o $@
+
+$(BUILD)/14_lisp_typed.bin: 14_lisp_typed.s $(LIB_ALL) | $(BUILD)
+	$(ULQAS) 14_lisp_typed.s -o $@
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -80,6 +83,9 @@ run_lisp: $(BUILD)/13_lisp.bin
 run_lisp_decimal: $(BUILD)/13_lisp.bin
 	cat decimal.lisp - | $(SIM) $(BUILD)/13_lisp.bin
 
+run_lisp_typed: $(BUILD)/14_lisp_typed.bin
+	$(SIM) $(BUILD)/14_lisp_typed.bin
+
 tools:
 	cd .. && cabal build ulqas
 	$(MAKE) -C ../sim
@@ -88,6 +94,6 @@ clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, run_rpn, run_rpn_stc, run_monitor, run_lisp, run_lisp_decimal, <demo-name>, tools, clean"
+	@echo "Targets: all (default), run, run_rpn, run_rpn_stc, run_monitor, run_lisp, run_lisp_decimal, run_lisp_typed, <demo-name>, tools, clean"
 	@echo "Demos:   $(NAMES)"
 	@echo "Debug:   SIM='$(SIM) --trace --trace-limit 200' make 07_rpn"
