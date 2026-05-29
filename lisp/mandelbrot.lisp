@@ -21,9 +21,9 @@
 (define begin (lambda (a b) b))
 
 ; Iteration cap.  Higher = more boundary detail, but slower.
-(define maxiter 24)
+(define maxiter 128)
 
-(define xres 100)
+(define xres 120)
 
 (define yres 50)
 
@@ -40,8 +40,8 @@
 
 ; Pixel -> complex-plane coordinate (scaled).  View: x in [-2.5, 1.0],
 ; y in [-1.15, 1.15], over 70 columns x 32 rows.
-(define cxat (lambda (col) (+ -10240 (/ (* col 14336) 69))))
-(define cyat (lambda (row) (+ -4710  (/ (* row 9420)  31))))
+(define cxat (lambda (col) (+ -10240 (/ (* col 14336) (- xres 1)))))
+(define cyat (lambda (row) (+ -4710  (/ (* row 9420)  (- yres 1)))))
 
 ; Draw one row left to right, then a newline.
 (define drawcol (lambda (col cy)
