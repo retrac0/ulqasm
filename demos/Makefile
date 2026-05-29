@@ -22,7 +22,7 @@ LIB_CORE := ../lib/core.s
 LIB_STC  := ../lib/core.s ../lib/stc.s
 LIB_ALL  := $(wildcard ../lib/*.s)
 
-.PHONY: all run run_rpn run_rpn_stc run_monitor tools clean help $(NAMES)
+.PHONY: all run run_rpn run_rpn_stc run_monitor run_lisp run_lisp_decimal tools clean help $(NAMES)
 
 all: $(BINS)
 
@@ -47,6 +47,9 @@ $(BUILD)/11_bubblesort.bin: 11_bubblesort.s $(LIB_ALL) | $(BUILD)
 $(BUILD)/12_monitor.bin: 12_monitor.s $(LIB_ALL) | $(BUILD)
 	$(ULQAS) 12_monitor.s -o $@
 
+$(BUILD)/13_lisp.bin: 13_lisp.s $(LIB_ALL) | $(BUILD)
+	$(ULQAS) 13_lisp.s -o $@
+
 $(BUILD):
 	mkdir -p $(BUILD)
 
@@ -70,6 +73,13 @@ run_rpn_stc: $(BUILD)/09_rpn_stc.bin
 run_monitor: $(BUILD)/12_monitor.bin
 	$(SIM) $(BUILD)/12_monitor.bin
 
+run_lisp: $(BUILD)/13_lisp.bin
+	$(SIM) $(BUILD)/13_lisp.bin
+
+# Load the symbolic decimal-arithmetic library, then read from the terminal.
+run_lisp_decimal: $(BUILD)/13_lisp.bin
+	cat decimal.lisp - | $(SIM) $(BUILD)/13_lisp.bin
+
 tools:
 	cd .. && cabal build ulqas
 	$(MAKE) -C ../sim
@@ -78,6 +88,6 @@ clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, run_rpn, run_rpn_stc, run_monitor, <demo-name>, tools, clean"
+	@echo "Targets: all (default), run, run_rpn, run_rpn_stc, run_monitor, run_lisp, run_lisp_decimal, <demo-name>, tools, clean"
 	@echo "Demos:   $(NAMES)"
 	@echo "Debug:   SIM='$(SIM) --trace --trace-limit 200' make 07_rpn"

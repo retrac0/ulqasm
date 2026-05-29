@@ -2,6 +2,7 @@
 module Main (main) where
 
 import Control.Monad (forM_)
+import Data.List (isSuffixOf)
 import qualified Data.ByteString as BS
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
@@ -151,6 +152,26 @@ assertDemoIOPrefix path maxCycles input expectedPrefix = do
   where
     isPrefixOfStr p s = take (length p) s == p
 
+-- | Load demos/decimal.lisp into the Lisp interpreter (demos/13_lisp.s), feed
+--   additional expressions, and assert the UART output ends with the expected
+--   text. Checking the suffix lets us ignore the many define-name echoes the
+--   REPL prints while loading the library.
+assertLispDecimal :: String -> String -> Assertion
+assertLispDecimal queries expectedSuffix = do
+  lib <- readFile "demos/decimal.lisp"
+  r <- assembleFile oisc32Target "demos/13_lisp.s" ["demos"] M.empty
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar -> case simulate 600000000 (arWords ar) (lib ++ queries) of
+      SimError msg -> assertFailure ("simulator error: " ++ msg)
+      SimMaxCycles {} -> assertFailure "simulator exceeded max cycles without halting"
+      SimOK { srOutput = out } ->
+        if expectedSuffix `isSuffixOf` out
+          then return ()
+          else assertFailure $
+            "expected output to end with:\n" ++ show expectedSuffix
+              ++ "\nactual tail:\n" ++ show (reverse (take 240 (reverse out)))
+
 -- | Like assertSimMem but calls the external binary in ULQSIM env var.
 --   Skips silently if ULQSIM is not set.
 assertSimMemExt :: Text -> Int -> [(Int, Int)] -> Assertion
@@ -204,6 +225,7 @@ main =
       , testGroup "lib"        libTests
       , testGroup "monitor"    monitorTests
       , testGroup "lisp"       lispTests
+      , testGroup "lisp-decimal" lispDecimalTests
       , testGroup "sim-ext"    simExtTests
       , testGroup "listing"    listingTests
       ]
@@ -998,6 +1020,50 @@ lispTests =
         "rev\n(c b a)\n"
   , testCase "lisp: blank line reprompts silently, EOF halts" $
       assertDemoIO "demos/13_lisp.s" 5000000 "'a\n\n'b\n" "a\nb\n"
+  , testCase "lisp: line comments are ignored" $
+      assertDemoIO "demos/13_lisp.s" 5000000
+        "; a comment\n(car '(a b)) ; trailing comment\n" "a\n"
+  , testCase "lisp: an expression may span multiple input lines" $
+      assertDemoIO "demos/13_lisp.s" 5000000
+        "(cons\n  'a\n  '(b c))\n" "(a b c)\n"
+  ]
+
+-- ---------------------------------------------------------------------------
+-- Symbolic decimal-arithmetic library (demos/decimal.lisp on 13_lisp.s)
+-- ---------------------------------------------------------------------------
+
+lispDecimalTests :: [TestTree]
+lispDecimalTests =
+  [ testCase "decimal: plus/minus/times on symbolic digit-lists" $
+      assertLispDecimal
+        (unlines
+          -- A digit is a tally list of `i`s (its length is its value); a number
+          -- is a list of digits, most-significant first. 7=((i*7)), 15=((i)(i*5)).
+          [ "(plus '((i i i i i i i)) '((i i i i i i i i)))"          -- 7 + 8
+          , "(times '((i) (i i)) '((i) (i i)))"                      -- 12 * 12
+          , "(eqn (plus '((i i i i i i i)) '((i i i i i i i i)))"
+              ++ " '((i) (i i i i i)))"                              -- 7+8 = 15
+          , "(eqn (plus '((i i) (i i i i i)) '((i i i i) (i i)))"
+              ++ " '((i i i i i i) (i i i i i i i)))"                -- 25+42 = 67
+          , "(eqn (plus '((i i i i i i i i i) (i i i i i i i i i))"
+              ++ " '((i))) '((i) () ()))"                            -- 99+1 = 100
+          , "(eqn (minus '((i i i i) (i i)) '((i i) (i i i i i)))"
+              ++ " '((i) (i i i i i i i)))"                          -- 42-25 = 17
+          , "(eqn (minus '((i) () ()) '((i)))"
+              ++ " '((i i i i i i i i i) (i i i i i i i i i)))"       -- 100-1 = 99
+          , "(eqn (minus '((i i i i i) ()) '((i i i i i) ())) ())"   -- 50-50 = 0
+          , "(eqn (times '((i i i i i i i)) '((i i i i i i i i)))"
+              ++ " '((i i i i i) (i i i i i i)))"                    -- 7*8 = 56
+          , "(eqn (times '((i) (i i)) '((i) (i i)))"
+              ++ " '((i) (i i i i) (i i i i)))"                      -- 12*12 = 144
+          , "(eqn (times '((i i) (i i i i i)) '((i i i i)))"
+              ++ " '((i) () ()))"                                    -- 25*4 = 100
+          ])
+        (unlines
+          [ "((i) (i i i i i))"             -- 7+8 prints as 15
+          , "((i) (i i i i) (i i i i))"     -- 12*12 prints as 144
+          , "t", "t", "t", "t", "t", "t", "t", "t", "t"
+          ])
   ]
 
 -- ---------------------------------------------------------------------------

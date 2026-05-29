@@ -39,21 +39,32 @@
 ; So:  is_cons(x) == (x unsigned >= 0x80000000);  is_nil(x) == (x == 0);
 ;      otherwise x is a symbol.  Symbols are interned, so `eq` is identity.
 ;
-; Memory map:
-;   0x0000..0x003F  core.s runtime cells
-;   0x0040..0x01FF  interpreter data cells + name buffer
-;   0x0200..        interpreter code, then library subs
-;   0x3000..        SYMLIST  (array of interned symbol addresses)
-;   0x4000..        SYMARENA (byte-per-word storage for symbol names)
-;   0x8000..0xFFFF  cons heap (2 words per cell), below the stacks
-;   0x10000.../0x11000...  dstk / rstk (defaults from lib/stack.s)
+; Memory map (a 1-megaword address space, 0x00000..0xFFFFF):
+;   0x00000..0x0003F  core.s runtime cells
+;   0x00040..0x001FF  interpreter data cells + name buffer
+;   0x00200..         interpreter code, then library subs
+;   0x03000..         SYMLIST  (array of interned symbol addresses)
+;   0x04000..         SYMARENA (byte-per-word storage for symbol names)
+;   0x40000..0x5FFFF  dstk (data stack, 128 KW, grows down from 0x5FFFF)
+;   0x60000..0x7FFFF  rstk (return stack, 128 KW, grows down from 0x7FFFF)
+;   0x80000..0xFFFFF  cons heap: half a megaword (0x80000 words = 262144 cells,
+;                     two words each), occupying the top half of memory. There
+;                     is no garbage collector, so it simply grows upward; since
+;                     it sits above everything else, growth is always safe.
+;
+; The data/return stacks are configured large (128 KW each) so the deeply
+; recursive evaluator has ample room. Simulator memory is sparse, so unused
+; regions cost nothing.
+
+%define DSTACK_TOP 0x5FFFF
+%define RSTACK_TOP 0x7FFFF
 
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
 %define SYMLIST  0x3000
 %define SYMARENA 0x4000
-%define CONSHEAP 0x8000
+%define CONSHEAP 0x80000
 
 ; --- interpreter data ------------------------------------------------------
 

@@ -842,20 +842,27 @@ that runtime cell and the cons test reuses the unsigned `bge`. Symbols are *inte
 (one copy per name), so `eq` is a single-word identity comparison — no string compare
 at runtime.
 
-**Heap layout** (all above the program image, below the stacks; reads of untouched
-cells return 0, so no zero-fill is emitted):
+**Heap layout** (a 1-megaword address space; reads of untouched cells return 0, so no
+zero-fill is emitted):
 - `SYMLIST` at `0x3000` — array of interned symbol addresses.
 - `SYMARENA` at `0x4000` — byte-per-word storage for symbol names.
-- cons heap at `0x8000..0xFFFF` — two words per cell, bumped by `cons`.
+- data/return stacks at `0x40000..0x7FFFF` — 128 KW each (the evaluator recurses deeply).
+- cons heap at `0x80000..0xFFFFF` — half a megaword (262144 two-word cells), occupying
+  the top half of memory and bumped upward by `cons`. There is no garbage collector;
+  because the heap sits above everything else, growth never corrupts other regions.
 
 **Pipeline.** A recursive-descent reader (`read_expr`/`read_list`/`read_atom`) parses
-one s-expression per input line from the shared `linebuf`, building cons structure on
-the heap; `eval`/`apply` (with `evlis`, `evcond`, `pairlis`, `assoc`) reduce it; and
-`print_obj` walks the result back out to the UART, handling proper lists and dotted
-pairs. Special forms: `quote` (with `'` shorthand), `atom`, `eq`, `car`, `cdr`,
-`cons`, `cond`, `lambda`, and `define`. A bare symbol evaluates to its environment
-binding if it has one, otherwise to itself, so unbound symbols act as self-quoting
-constants.
+s-expressions, building cons structure on the heap; `eval`/`apply` (with `evlis`,
+`evcond`, `pairlis`, `assoc`) reduce it; and `print_obj` walks the result back out to
+the UART, handling proper lists and dotted pairs. Special forms: `quote` (with `'`
+shorthand), `atom`, `eq`, `car`, `cdr`, `cons`, `cond`, `lambda`, and `define`. A bare
+symbol evaluates to its environment binding if it has one, otherwise to itself, so
+unbound symbols act as self-quoting constants. A `;` starts a comment to end of line.
+
+The reader refills its input line on demand (`nextns` skips whitespace, comments, and
+line boundaries, calling `readline` again whenever the current line runs out), so a
+single top-level expression may span as many input lines as it likes — which makes it
+practical to load whole libraries of multi-line `define`s.
 
 ```text
 (define member (lambda (x l)
@@ -869,6 +876,24 @@ The recursive evaluator keeps every value that must survive a nested `call` on t
 data stack (the environment is implicit in `cenv`, saved/restored only by `apply`),
 which is the same save-area discipline as [demos/10_fib.s](demos/10_fib.s) scaled up
 to a mutually recursive evaluator.
+
+**A library written in the Lisp itself.** [demos/decimal.lisp](demos/decimal.lisp)
+implements unsigned decimal arithmetic on top of the interpreter — purely symbolically,
+with no use of machine integers. A *digit* is a list of 0–9 tally symbols `i` (its
+value is its length: `3` is `(i i i)`, `0` is `()`); a *number* is a list of digits,
+most-significant first (`25` is `((i i) (i i i i i))`). Single-digit sums and products
+are computed by appending and counting tally lists and splitting at ten; `plus`,
+`minus`, and `times` are the schoolbook column algorithms with carry/borrow on top.
+Load it and use it by piping the file (then your own expressions) into the interpreter:
+
+```text
+$ { cat demos/decimal.lisp; echo "(times '((i)(i i)) '((i)(i i)))"; } | sim demos/13_lisp.bin
+...                                  ; (echoes each define's name)
+((i) (i i i i) (i i i i))            ; 12 * 12 = 144, most-significant digit first
+```
+
+This is what motivates the half-megaword heap: the tally representation allocates
+freely and there is no garbage collector, so a session of multiplications needs room.
 
 ---
 
