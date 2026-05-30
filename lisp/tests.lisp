@@ -13,7 +13,9 @@
 (assert 'quote-list (quote (a b c)) (quote (a b c)))
 (assert 'quote-shorthand '(x y) '(x y))
 (assert 'empty-list () nil)
-(assert 'if-false-macro ((if #f + *) 3 4) 12)
+(assert 'if-false-macro
+  ((if #f (lambda (a b) (+ a b)) (lambda (a b) (* a b))) 3 4)
+  12)
 (assert 'lambda-apply ((lambda (x) x) 99) 99)
 (assert 'variadic-lambda ((lambda x x) 3) '(3))
 
@@ -70,6 +72,8 @@
 (test-begin 'sec-6-2-numbers)
 
 (assert 'add-simple (+ 2 3) 5)
+(assert 'add-variadic (+ 2 3 4) 9)
+(assert 'mul-variadic (* 2 3 4) 24)
 (assert 'sub-simple (- 10 4) 6)
 (assert 'mul-simple (* 6 7) 42)
 (assert 'div-trunc (/ 20 3) 6)

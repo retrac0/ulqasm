@@ -9,6 +9,7 @@
                                  (equal? (cdr a) (cdr b)))
                                 (else #f)))
                         (else #f)))
+        ((and (number? a) (number? b)) (= a b))
         (else #f))))
 
 (define assert (lambda (label got exp)

@@ -124,7 +124,7 @@ ap_rest:  .word 0
 ap_fix:   .word 0
 
 ; --- non-root locals (raw values: counters, addresses, chars, flags) -------
-found:  .word 0                   ; assoc: hit flag
+found:  .word 0                   ; assoc / case: hit flag (not a GC object)
 %ifeq LISP_DEBUG 1
 trace_on: .word 0                 ; nonzero => print each eval entry
 dbg_depth:.word 0                 ; scratch for stack-depth printing

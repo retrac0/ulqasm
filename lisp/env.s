@@ -196,25 +196,37 @@ ev_letrec_setup:
 elrs_done:
     rets
 
-; ev_letrec_inits: eval each init and set! the name.
-ev_letrec_inits:
+; elri_one: elst = ((var init)); eval init and set! var.
+elri_one:
     enter
-    bz elst, elri_done
     arg1, elst, zero
     call car
-    push dstk, rv
-    arg1, elst, zero
-    call cdr
-    elst, rv, zero
-    pop dstk, arg1
+    arg1, rv, zero
     call car
-    push dstk, rv
+    ask, rv, zero
     call cadr
     ex, rv, zero
     call eval
-    pop dstk, ask
     push dstk, rv
     call set_binding
-    call ev_letrec_inits
-elri_done:
+    rets
+
+; elri_init_r: init bindings last-to-first so mutual lambdas see prior vars.
+elri_init_r:
+    enter
+    bz elst, elri_init_done
+    push dstk, elst
+    arg1, elst, zero
+    call cdr
+    elst, rv, zero
+    call elri_init_r
+    pop dstk, elst
+    call elri_one
+elri_init_done:
+    rets
+
+; ev_letrec_inits: eval each init and set! (env already has nil placeholders).
+ev_letrec_inits:
+    enter
+    call elri_init_r
     rets

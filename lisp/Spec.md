@@ -63,7 +63,7 @@ from R7RS, where `#f` and `'()` are distinct.
 Fixnums hold a **30-bit signed** payload: **−2²⁹ … 2²⁹−1**. `+`, `-`, and `*`
 wrap modulo 2³⁰. `/` truncates toward zero; `mod` and `remainder` follow the
 dividend sign; **`modulo`** adjusts toward the divisor sign (see tests for
-negative cases). Binary `+`, `-`, `*`, `/` only (no variadic fold yet).
+negative cases). Variadic `+`, `-`, `*`, `/` (empty `+` => 0, empty `*` => 1).
 
 Passing a non-fixnum to a numeric primitive is a runtime error.
 
@@ -118,7 +118,7 @@ at definition time. Unbound variables are **errors** (not self-evaluating).
 
 | Form | Notes |
 |------|-------|
-| `(+ a b)`, `(- a b)`, `(* a b)`, `(/ a b)` | Binary only |
+| `(+ z …)`, `(* z …)`, `(- z …)`, `(/ z …)` | Variadic fixnum folds |
 | `(= a b)`, comparisons | Fixnums only |
 | `(mod a b)`, `(remainder a b)`, `(modulo a b)` | |
 | `(quotient a b)` | Alias of `/` |
@@ -180,7 +180,7 @@ The suite prints `(ok name)` / `(fail …)` lines and ends with `0` on success.
 |------|------------------|
 | `#f` distinct from `'()` | `#f` reads as `nil` |
 | Full numeric tower | Fixnums only, 30-bit wrap |
-| Variadic `+`, `-`, `*` | Binary forms only |
+| Variadic `+`, `-`, `*` | Supported (fixnums) |
 | `eqv?` on generic types | Aliased to `eq` for supported types |
 | Standard `(scheme base)` | No imports |
 

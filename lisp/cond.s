@@ -4,6 +4,7 @@
 evcond:
     enter
 ec_loop:
+    found, zero, zero
     bz ccls, ec_nil
     arg1, ccls, zero
     call car
@@ -24,9 +25,7 @@ ec_loop:
     jmp ec_loop
 ec_case_test:
     elst, rv, zero
-    push dstk, ccls
     call eca_datums
-    pop dstk, ccls
     bnz found, ec_eval_result
     drop dstk
     arg1, ccls, zero
@@ -61,12 +60,15 @@ ev_condf_tail:
 ev_casef:
     arg1, rst, zero
     call car
+    push dstk, rst
     ex, rv, zero
+    rst, ex, zero
     call eval
     case_key, rv, zero
+    pop dstk, rst
     arg1, rst, zero
     call cdr
-    rst, rv, zero
+    ccls, rv, zero
     case_mode, one, zero
     jmp ev_condf_tail
 

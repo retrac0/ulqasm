@@ -6,6 +6,8 @@
 #   make test       run the self-checking tests.lisp suite
 #   make meta-eval  run the metacircular evaluator demo
 #   make mandelbrot  render the Mandelbrot ASCII demo
+#   make hanoi       print Tower of Hanoi moves (5 disks)
+#   make prng        LCG sample histogram (16 bins)
 #   make clean      remove build/
 #
 # Tool paths are discovered automatically. Override on the command line:
@@ -23,7 +25,7 @@ BUILD   := build
 MODULES := $(wildcard *.s)
 LIB_ALL := $(wildcard ../lib/*.s)
 
-.PHONY: all run mandelbrot test test-core meta-eval debug edge-cases safe clean help
+.PHONY: all run mandelbrot hanoi prng test test-core meta-eval debug edge-cases safe clean help
 
 all: $(BUILD)/lisp.bin
 
@@ -46,6 +48,12 @@ run: $(BUILD)/lisp.bin
 # interpreted Lisp on a simulated one-instruction machine).
 mandelbrot: $(BUILD)/lisp.bin
 	cat mandelbrot.lisp | $(SIM) $(BUILD)/lisp.bin
+
+hanoi: $(BUILD)/lisp.bin
+	cat hanoi.lisp | $(SIM) $(BUILD)/lisp.bin
+
+prng: $(BUILD)/lisp.bin
+	cat prng.lisp | $(SIM) $(BUILD)/lisp.bin
 
 # Self-checking Lisp test suite (harness + prelude + tests; last line must be 0).
 test: $(BUILD)/lisp.bin
@@ -72,5 +80,5 @@ clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, debug, edge-cases, safe, clean"
+	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, hanoi, prng, debug, edge-cases, safe, clean"
 	@echo "Assemble lisp.s (data/repl/symbols/gc/primitives/evaluator/{macros,env,...}/reader/...)"

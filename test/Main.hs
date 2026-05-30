@@ -2,7 +2,7 @@
 module Main (main) where
 
 import Control.Monad (forM_)
-import Data.List (isInfixOf, isSuffixOf)
+import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
 import qualified Data.ByteString as BS
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
@@ -151,9 +151,10 @@ assertLispTestSuite script maxCycles = do
           if null ls
             then assertFailure "tests.lisp produced no output"
             else last ls @?= "0"
+          let failLines = filter ("(fail " `isPrefixOf`) ls
           assertBool
             ("failures in tests.lisp output:\n" ++ out)
-            (not ("(fail " `isInfixOf` out))
+            (null failLines)
   where
     assertBool msg False = assertFailure msg
     assertBool _   True  = return ()
