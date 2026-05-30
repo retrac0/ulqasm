@@ -31,23 +31,47 @@ roots_end_c:  .word roots_end     ; address just past the last root cell
 sym_quote:    .word 0
 sym_atom:     .word 0
 sym_eq:       .word 0
+sym_eqvq:     .word 0
 sym_car:      .word 0
 sym_cdr:      .word 0
 sym_cons:     .word 0
 sym_cond:     .word 0
+sym_if:       .word 0
+sym_begin:    .word 0
+sym_let:      .word 0
+sym_letstar:  .word 0
+sym_letrec:   .word 0
+sym_setbang:  .word 0
 sym_lambda:   .word 0
 sym_define:   .word 0
+sym_else:     .word 0
 sym_t:        .word 0
+sym_tf:       .word 0
+sym_ff:       .word 0
 sym_nil:      .word 0
 sym_add:      .word 0
 sym_sub:      .word 0
 sym_mul:      .word 0
 sym_div:      .word 0
 sym_mod:      .word 0
+sym_remainder:.word 0
 sym_numeq:    .word 0
 sym_lt:       .word 0
+sym_gt:       .word 0
+sym_lte:      .word 0
+sym_gte:      .word 0
+sym_pairq:    .word 0
+sym_nullq:    .word 0
+sym_listq:    .word 0
+sym_not:      .word 0
 sym_putc:     .word 0
 sym_getc:     .word 0
+sym_apply:    .word 0
+sym_write:    .word 0
+sym_display:  .word 0
+sym_eval:     .word 0
+sym_import:   .word 0
+sym_guard:    .word 0
 %ifeq LISP_DEBUG 1
 sym_trace_on: .word 0
 sym_trace_off:.word 0
@@ -78,6 +102,8 @@ pv2:    .word 0                   ; pairlis: rest of values
 ask:    .word 0                   ; assoc: key
 asl:    .word 0                   ; assoc: list cursor
 aspair: .word 0                   ; assoc: matched pair
+ex:     .word 0                   ; expression under evaluation
+evbeg_rv: .word 0                   ; evbegin: last evaluated result
 roots_end:
 
 ; --- non-root locals (raw values: counters, addresses, chars, flags) -------
@@ -94,10 +120,6 @@ nr:     .word 0
 numok:  .word 0
 msa:    .word 0                   ; ev_mul: sign of operand A (1 = negative)
 msb:    .word 0                   ; ev_mul: sign of operand B
-
-; eval locals
-ex:     .word 0                   ; expression under evaluation (consumed
-                                  ; immediately, never live across a cons)
 
 ; reader locals
 rc:      .word 0

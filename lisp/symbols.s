@@ -12,44 +12,69 @@
     cell, rv, zero
 %endm
 
-; init_syms: intern the special-form / operator symbols and seed the global
-; env with (t . t) so that `t` self-evaluates. The order here also fixes the
-; addresses used by eval's usr_sym_min fast path: all of these land below the
-; freeze point set at the end, so they read as special forms, not user names.
+; bind_sym key, val -- genv = (cons (cons key val) genv)
+%macro bind_sym key, val
+    arg1, key, zero
+    arg2, val, zero
+    call cons
+    push dstk, rv
+    arg2, genv, zero
+    pop dstk, arg1
+    call cons
+    genv, rv, zero
+%endm
+
+; init_syms: intern builtins and seed genv with #t/#f/t bindings.
 init_syms:
     enter
     intern_sym sym_quote,  s_quote
     intern_sym sym_atom,   s_atom
     intern_sym sym_eq,     s_eq
+    intern_sym sym_eqvq,   s_eqvq
     intern_sym sym_car,    s_car
     intern_sym sym_cdr,    s_cdr
     intern_sym sym_cons,   s_cons
     intern_sym sym_cond,   s_cond
+    intern_sym sym_if,     s_if
+    intern_sym sym_begin,  s_begin
+    intern_sym sym_let,    s_let
+    intern_sym sym_letstar,s_letstar
+    intern_sym sym_letrec, s_letrec
+    intern_sym sym_setbang,s_setbang
     intern_sym sym_lambda, s_lambda
     intern_sym sym_define, s_define
+    intern_sym sym_else,   s_else
     intern_sym sym_t,      s_t
+    intern_sym sym_tf,     s_tf
+    intern_sym sym_ff,     s_ff
     intern_sym sym_nil,    s_nil
     intern_sym sym_add,    s_add
     intern_sym sym_sub,    s_sub
     intern_sym sym_mul,    s_mul
     intern_sym sym_div,    s_div
     intern_sym sym_mod,    s_mod
+    intern_sym sym_remainder,s_remainder
     intern_sym sym_numeq,  s_numeq
     intern_sym sym_lt,     s_lt
+    intern_sym sym_gt,     s_gt
+    intern_sym sym_lte,    s_lte
+    intern_sym sym_gte,    s_gte
+    intern_sym sym_pairq,  s_pairq
+    intern_sym sym_nullq,  s_nullq
+    intern_sym sym_listq,  s_listq
+    intern_sym sym_not,    s_not
     intern_sym sym_putc,   s_putc
     intern_sym sym_getc,   s_getc
-    ; Freeze the special-form / user-symbol boundary: every name interned from
-    ; here on (i.e. from user input) lands at usr_sym_min or above, which lets
-    ; eval route function applications without scanning the special-form table.
+    intern_sym sym_apply,  s_apply
+    intern_sym sym_write,  s_write
+    intern_sym sym_display,s_display
+    intern_sym sym_eval,   s_eval
+    intern_sym sym_import, s_import
+    intern_sym sym_guard,  s_guard
     usr_sym_min, sym_free, zero
-    ; genv = ( (t . t) )
-    arg1, sym_t, zero
-    arg2, sym_t, zero
-    call cons                      ; rv = (t . t)
-    arg1, rv, zero
-    arg2, zero, zero
-    call cons                      ; rv = ((t . t))
-    genv, rv, zero
+    bind_sym sym_tf, sym_tf
+    bind_sym sym_ff, zero
+    bind_sym sym_t, sym_tf
     rets
 
 ; intern: look up the null-terminated string at mem[nameptr]; return its

@@ -45,6 +45,7 @@ read_expr:
     beq rc, ['('], re_list
     beq rc, [')'], re_rparen
     beq rc, ['\''], re_quote
+    beq rc, ['#'], re_sharp
     call read_atom
     rets
 re_list:
@@ -61,6 +62,28 @@ re_quote:
     arg2, rv, zero
     call cons                      ; (quote E)
     rets
+re_sharp:
+    inc linepos
+    call nextns
+    bnz deof, re_eof
+    beq rc, ['t'], re_sharp_t
+    beq rc, ['f'], re_sharp_f
+    beq rc, [';'], re_sharp_scom
+    set pptr, [str_err_sharp]
+    jmp read_err
+re_sharp_t:
+    inc linepos
+    rv, sym_tf, zero
+    rets
+re_sharp_f:
+    inc linepos
+    rv, zero, zero                 ; #f reads as nil
+    rets
+re_sharp_scom:
+    inc linepos
+    call read_expr                 ; discard (R7RS #; comment)
+    call read_expr                 ; read the real form
+    rets
 re_rparen:
     inc linepos
     set pptr, [str_err_rparen]
@@ -74,18 +97,47 @@ read_list:
     enter
     call nextns
     bnz deof, rl_endret
-    beq rc, [')'], rl_close
+    beq rc, [')'], rl_empty
     call read_expr
     push dstk, rv                  ; save element
+    call nextns
+    bnz deof, rl_pop_err
+    beq rc, [')'], rl_one
+    beq rc, ['.'], rl_dot
     call read_list                 ; rv = rest of list
     pop dstk, arg1
     arg2, rv, zero
     call cons
     rets
-rl_close:
+rl_empty:
     inc linepos
     rv, zero, zero
     rets
+rl_one:
+    inc linepos
+    pop dstk, arg1
+    arg2, zero, zero
+    call cons
+    rets
+rl_dot:
+    inc linepos
+    call read_expr                 ; rv = dotted tail
+    push dstk, rv                  ; save tail
+    call nextns
+    bne rc, [')'], rl_dot_err
+    inc linepos
+    pop dstk, arg2                 ; arg2 = tail
+    pop dstk, arg1                 ; arg1 = head
+    call cons
+    rets
+rl_pop_err:
+    drop dstk
+    jmp rl_endret
+rl_dot_err:
+    drop dstk
+    drop dstk
+    set pptr, [str_err_dot]
+    jmp read_err
 rl_endret:
     set pptr, [str_err_unclosed]
     jmp read_err
@@ -106,6 +158,7 @@ ra_loop:
     beq rc, ['('], ra_term
     beq rc, ['\''], ra_term
     beq rc, [';'], ra_term
+    beq rc, ['.'], ra_term
     bge ni, [127], ra_toolong
     add nptr, namebuf_base, ni
     st nptr, rc
@@ -114,44 +167,42 @@ ra_loop:
     jmp ra_loop
 ra_term:
     add nptr, namebuf_base, ni
-    st nptr, zero                  ; null-terminate
+    st nptr, zero
     bz ni, ra_empty
-    ; numeric? optional leading '-', then every remaining char a digit '0'..'9'
     nsign, zero, zero
     nck, namebuf_base, zero
     ncnt, ni, zero
     ld nchr, nck
-    bne nchr, ['-'], ra_numchk     ; not '-': validate from the first char
-    beq ni, one, ra_sym            ; a lone "-" is the subtraction symbol
+    bne nchr, ['-'], ra_numchk
+    beq ni, one, ra_sym
     nsign, one, zero
-    inc nck                        ; skip the sign for validation/accumulation
+    inc nck
     dec ncnt
 ra_numchk:
     ld nchr, nck
-    blt nchr, ['0'], ra_sym        ; < '0'
-    bgt nchr, ['9'], ra_sym        ; > '9'
+    blt nchr, ['0'], ra_sym
+    bgt nchr, ['9'], ra_sym
     inc nck
     dec ncnt
     bnz ncnt, ra_numchk
-    ; accumulate the magnitude: nacc = sum of digit*10^k
     nacc, zero, zero
     nck, namebuf_base, zero
     ncnt, ni, zero
-    bz nsign, ra_numacc            ; for a negative literal, step past the '-'
+    bz nsign, ra_numacc
     inc nck
     dec ncnt
 ra_numacc:
     ld nchr, nck
-    sub nchr, nchr, ['0']          ; digit value
-    mul nacc, nacc, [10]           ; radix 10 (a number, not a character)
+    sub nchr, nchr, ['0']
+    mul nacc, nacc, [10]
     add nacc, nacc, nchr
     inc nck
     dec ncnt
     bnz ncnt, ra_numacc
     bz nsign, ra_numpos
-    neg nacc, nacc                 ; two's-complement negate (low 30 bits kept)
+    neg nacc, nacc
 ra_numpos:
-    tag_fixnum rv, nacc            ; tag as fixnum
+    tag_fixnum rv, nacc
     rets
 ra_sym:
     nameptr, namebuf_base, zero
@@ -173,6 +224,7 @@ ra_toolong:
     beq rc, [')'], ra_toolong_err
     beq rc, ['\''], ra_toolong_err
     beq rc, [';'], ra_toolong_err
+    beq rc, ['.'], ra_toolong_err
     inc linepos
     jmp ra_toolong
 ra_toolong_err:

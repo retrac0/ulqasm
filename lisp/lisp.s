@@ -155,8 +155,8 @@
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
-%define SYMLIST    0x3000
-%define SYMARENA   0x4000
+%define SYMLIST    0x5000
+%define SYMARENA   0x6000
 %define SEMISPACE0 0x80000
 %define SEMISPACE1 0xC0000
 %define SEMISIZE   0x40000
@@ -175,15 +175,11 @@
 
 %include "../lib/subs.s"
 
-; Eval-stack storage (1024 words). Placed below SYMLIST so it does not
-; collide with the interpreter image growing upward from 0x200.
-.org 0x2800
+; Eval-stack storage (1024 words). Placed below SYMLIST.
+.org 0x4800
 estk_storage: .fill 1024, 0
 
 ; --- Layout guard ----------------------------------------------------------
 ; The assembled image (interpreter + library) is emitted upward from 0x200 and
-; must stay below SYMLIST (0x3000), or it collides with the runtime symbol
-; table the interpreter writes there. The assembler has no %assert directive,
-; so this invariant is checked by the test suite (see the "image fits below
-; SYMLIST" case in test/Main.hs), which fails if the binary outgrows 0x3000.
-; If that fires, raise SYMLIST/SYMARENA and the semispaces, or shrink the code.
+; must stay below SYMLIST (0x5000), or it collides with the runtime symbol
+; table the interpreter writes there.

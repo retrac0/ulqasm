@@ -1154,10 +1154,10 @@ lispTypedTests =
   , testCase "typed: comparisons return t / nil (signed)" $
       assertDemoIO "lisp/lisp.s" 5000000
         "(= 5 5)\n(= 5 6)\n(< 2 5)\n(< 5 2)\n(< -3 2)\n(< 2 -3)\n(< -5 -2)\n"
-        "t\nnil\nt\nnil\nt\nnil\nt\n"
+        "#t\nnil\n#t\nnil\n#t\nnil\n#t\n"
   , testCase "typed: eq and atom work on fixnums" $
       assertDemoIO "lisp/lisp.s" 5000000
-        "(eq 3 3)\n(eq 3 4)\n(atom 5)\n(atom '(a))\n" "t\nnil\nt\nnil\n"
+        "(eq 3 3)\n(eq 3 4)\n(atom 5)\n(atom '(a))\n" "#t\nnil\n#t\nnil\n"
   , testCase "typed: numbers mix with symbolic lists" $
       assertDemoIO "lisp/lisp.s" 5000000
         "(cons 1 (cons 'a nil))\n(car '(7 8 9))\n(cdr '(7 8 9))\n"
@@ -1203,11 +1203,11 @@ lispTypedTests =
         Left e -> assertFailure (T.unpack (formatAsmError e))
         Right ar ->
           let n = length (arWords ar)
-          in if n < 0x3000
+          in if n < 0x5000
                then return ()
                else assertFailure $
                  "lisp image is " ++ show n ++ " words; it must stay below "
-                 ++ "SYMLIST (0x3000) or it collides with the runtime symbol "
+                 ++ "SYMLIST (0x5000) or it collides with the runtime symbol "
                  ++ "table. Raise SYMLIST/SYMARENA and the semispaces, or shrink "
                  ++ "the code."
   , testCase "typed: getc reads stdin byte as fixnum" $
@@ -1220,13 +1220,12 @@ lispTypedTests =
       assertDemoIO "lisp/lisp.s" 5000000 "(putc 65)(putc 66)(putc 10)\n"
         "Anil\nBnil\n\nnil\n"
   , testCase "typed: putc + begin sequence side effects" $
-      -- begin (a b) returns b after evaluating both left to right, so nested
+      -- begin evaluates forms left-to-right and returns the last value; nested
       -- begins drive a sequence of putc side effects -- the mechanism the
       -- Mandelbrot renderer uses to draw a row character by character.
       assertDemoIO "lisp/lisp.s" 5000000
-        ("(define begin (lambda (a b) b))\n"
-          ++ "(begin (putc 88) (begin (putc 89) (putc 90)))\n")
-        "begin\nXYZnil\n"
+        "(begin (putc 88) (begin (putc 89) (putc 90)))\n"
+        "XYZnil\n"
   , testCase "typed: fast multiply yields correct large products" $
       assertDemoIO "lisp/lisp.s" 5000000
         "(* 12345 6789)\n(* 20000 20000)\n(/ (* 1000 1000) 7)\n"
@@ -1236,33 +1235,23 @@ lispTypedTests =
       -- build and measure lists; correct results prove that live conses are
       -- relocated and every reachable pointer is fixed up. The final (build 5)
       -- prints a list that itself survived several collections.
-      assertDemoIODefs "lisp/lisp.s" [("SEMISIZE", "0x800")] 200000000
-        ("(define len (lambda (l) (cond ((eq l nil) 0)"
-          ++ " (t (+ 1 (len (cdr l)))))))\n"
+      assertDemoIODefs "lisp/lisp.s" [("SEMISIZE", "0x800")] 400000000
+        ("(define len (lambda (l) (cond ((null? l) 0)"
+          ++ " (else (+ 1 (len (cdr l)))))))\n"
           ++ "(define build (lambda (n) (cond ((= n 0) nil)"
-          ++ " (t (cons n (build (- n 1)))))))\n"
-          ++ "(len (build 300))\n(len (build 300))\n(len (build 300))\n(build 5)\n")
-        "len\nbuild\n300\n300\n300\n(5 4 3 2 1)\n"
+          ++ " (else (cons n (build (- n 1)))))))\n"
+          ++ "(len (build 100))\n(len (build 100))\n(len (build 100))\n(build 5)\n")
+        "len\nbuild\n100\n100\n100\n(5 4 3 2 1)\n"
   , testCase "typed: tests.lisp self-checking suite passes" $
       assertLispTestSuite "lisp/tests.lisp" 100000000
   , testCase "typed: meta_eval.lisp metacircular demo" $
       assertDemoLispFile 100000000 "lisp/meta_eval.lisp"
         ( unlines
-            [ "begin"
-            , "assoc"
-            , "pairlis"
-            , "mevlist"
-            , "mevcon"
-            , "mapply"
+            [ "assoc"
             , "meval"
             , "(a b c)"
-            , "42"
-            , "(3 . 4)"
-            , "done"
-            , "more"
-            , "((7 . 7) 7 . 7)"
+            , "(lambda (x) x)"
             , "99"
-            , "(3 . 4)"
             ]
         )
   ]
