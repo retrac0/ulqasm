@@ -1170,17 +1170,18 @@ lispTypedTests =
   , testCase "typed: a type error aborts the form and the REPL continues" $
       -- (+ 1 'a) is not a number; raise prints the message and unwinds to the
       -- REPL top WITHOUT printing a result, then the next form evaluates fine.
-      assertDemoIO "lisp/lisp.s" 5000000
+      -- Expression context (  at: ... ) requires LISP_SAFE=1.
+      assertDemoIODefs "lisp/lisp.s" [("LISP_SAFE", "1")] 5000000
         "(+ 1 (quote a))\n(+ 2 3)\n"
         "ERR: not a number\n  at: (+ 1 (quote a))\n5\n"
   , testCase "typed: applying a non-function raises and recovers" $
-      assertDemoIO "lisp/lisp.s" 5000000
+      assertDemoIODefs "lisp/lisp.s" [("LISP_SAFE", "1")] 5000000
         "(define x 5)\n(x 1)\n(+ 2 3)\n"
         "x\nERR: not a function\n  at: (x 1)\n5\n"
   , testCase "typed: session is healthy after an error unwind" $
       -- After an error mid-evaluation the stacks are reset, so a subsequent
       -- deeply recursive computation still works (no stranded stack state).
-      assertDemoIO "lisp/lisp.s" 20000000
+      assertDemoIODefs "lisp/lisp.s" [("LISP_SAFE", "1")] 20000000
         ("(* 2 (quote oops))\n"
           ++ "(define fact (lambda (n) (cond ((= n 0) 1)"
           ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n")
