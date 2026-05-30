@@ -1172,11 +1172,11 @@ lispTypedTests =
       -- REPL top WITHOUT printing a result, then the next form evaluates fine.
       assertDemoIO "lisp/lisp.s" 5000000
         "(+ 1 (quote a))\n(+ 2 3)\n"
-        "ERR: not a number\n5\n"
+        "ERR: not a number\n  at: (+ 1 (quote a))\n5\n"
   , testCase "typed: applying a non-function raises and recovers" $
       assertDemoIO "lisp/lisp.s" 5000000
         "(define x 5)\n(x 1)\n(+ 2 3)\n"
-        "x\nERR: not a function\n5\n"
+        "x\nERR: not a function\n  at: (x 1)\n5\n"
   , testCase "typed: session is healthy after an error unwind" $
       -- After an error mid-evaluation the stacks are reset, so a subsequent
       -- deeply recursive computation still works (no stranded stack state).
@@ -1184,7 +1184,15 @@ lispTypedTests =
         ("(* 2 (quote oops))\n"
           ++ "(define fact (lambda (n) (cond ((= n 0) 1)"
           ++ " (t (* n (fact (- n 1)))))))\n(fact 5)\n")
-        "ERR: not a number\nfact\n120\n"
+        "ERR: not a number\n  at: (* 2 (quote oops))\nfact\n120\n"
+  , testCase "typed: reader reports unclosed lists" $
+      assertDemoIO "lisp/lisp.s" 5000000 "(a b\n" "ERR: unclosed list\n"
+  , testCase "typed: reader reports unexpected close paren" $
+      assertDemoIO "lisp/lisp.s" 5000000 ")\n" "ERR: unexpected ')'\n"
+  , testCase "typed: reader reports overlong tokens" $
+      assertDemoIO "lisp/lisp.s" 20000000
+        (replicate 129 'x' ++ "\n")
+        "ERR: token too long\n"
   , testCase "typed: image fits below SYMLIST (layout guard)" $ do
       -- The interpreter + library is emitted upward from 0x200 and must stay
       -- below SYMLIST (0x3000), or it overwrites the runtime symbol table. The

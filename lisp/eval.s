@@ -4,9 +4,25 @@
 ; The evaluator
 ; ===========================================================================
 
+%macro ev_rets
+    %gensym done
+    bz estk_sp, done
+    dec estk_sp
+done:
+    rets
+%endm
+
 ; eval: evaluate expression `ex` in environment `cenv`; result in `rv`.
 eval:
     enter
+    bge estk_sp, [ESTK_MAX], ev_no_estk
+    add nptr, estk_base, estk_sp
+    st nptr, ex
+    inc estk_sp
+ev_no_estk:
+%ifeq LISP_DEBUG 1
+    call debug_trace_eval
+%endif
     bz ex, ev_nil
     bcons ex, ev_cons
     bfixc ex, ev_self              ; fixnum: self-evaluating
@@ -17,13 +33,13 @@ eval:
     bnz found, ev_done
     rv, ex, zero
 ev_done:
-    rets
+    ev_rets
 ev_self:
     rv, ex, zero
-    rets
+    ev_rets
 ev_nil:
     rv, zero, zero
-    rets
+    ev_rets
 
 ev_cons:
     arg1, ex, zero
@@ -80,11 +96,11 @@ ev_cons:
 ev_quote:                          ; (quote X) -> X
     arg1, rst, zero
     call car
-    rets
+    ev_rets
 
 ev_lambda:                         ; (lambda ...) self-evaluates
     rv, ex, zero
-    rets
+    ev_rets
 
 ev_atom:                           ; (atom X) -> atom?(eval X)
     arg1, rst, zero
@@ -93,7 +109,7 @@ ev_atom:                           ; (atom X) -> atom?(eval X)
     call eval
     arg1, rv, zero
     call do_atom
-    rets
+    ev_rets
 
 ev_car:                            ; (car X) -> car(eval X)
     arg1, rst, zero
@@ -102,7 +118,7 @@ ev_car:                            ; (car X) -> car(eval X)
     call eval
     arg1, rv, zero
     call car
-    rets
+    ev_rets
 
 ev_cdr:                            ; (cdr X) -> cdr(eval X)
     arg1, rst, zero
@@ -111,22 +127,22 @@ ev_cdr:                            ; (cdr X) -> cdr(eval X)
     call eval
     arg1, rv, zero
     call cdr
-    rets
+    ev_rets
 
 ev_eq:                             ; (eq A B) -> eq?(eval A, eval B)
     call eval2
     call do_eq
-    rets
+    ev_rets
 
 ev_consf:                          ; (cons A B) -> cons(eval A, eval B)
     call eval2
     call cons
-    rets
+    ev_rets
 
 ev_condf:                          ; (cond clauses...)
     ccls, rst, zero
     call evcond
-    rets
+    ev_rets
 
 ev_define:                         ; (define NAME E)
     arg1, rst, zero
@@ -145,7 +161,7 @@ ev_define:                         ; (define NAME E)
     call cons                      ; rv = new genv
     genv, rv, zero
     pop dstk, rv                   ; return value = NAME
-    rets
+    ev_rets
 
 ; --- fixnum arithmetic / comparison ----------------------------------------
 
@@ -155,14 +171,14 @@ ev_add:
     bz numok, ev_numerr
     add nr, na, nb
     tag_fixnum rv, nr
-    rets
+    ev_rets
 ev_sub:
     call eval2
     call untag2
     bz numok, ev_numerr
     sub nr, na, nb
     tag_fixnum rv, nr
-    rets
+    ev_rets
 ev_mul:
     call eval2
     call untag2
@@ -190,7 +206,7 @@ ev_mul_go:
     neg nr, nr
 ev_mul_store:
     tag_fixnum rv, nr
-    rets
+    ev_rets
 ev_div:
     call eval2
     call untag2
@@ -198,7 +214,7 @@ ev_div:
     bz nb, ev_numerr               ; division by zero
     idiv nr, na, nb                ; signed, truncating toward zero
     tag_fixnum rv, nr
-    rets
+    ev_rets
 ev_mod:
     call eval2
     call untag2
@@ -206,24 +222,24 @@ ev_mod:
     bz nb, ev_numerr
     imod nr, na, nb                ; signed remainder (sign of dividend)
     tag_fixnum rv, nr
-    rets
+    ev_rets
 ev_numeq:                          ; (= A B)
     call eval2
     call untag2
     bz numok, ev_numerr
     beq na, nb, ev_num_t
     rv, zero, zero
-    rets
+    ev_rets
 ev_lt:                             ; (< A B)
     call eval2
     call untag2
     bz numok, ev_numerr
     blts na, nb, ev_num_t          ; signed compare
     rv, zero, zero
-    rets
+    ev_rets
 ev_num_t:
     rv, sym_t, zero
-    rets
+    ev_rets
 ev_numerr:
     set pptr, [str_err_num]
     jmp raise
@@ -236,7 +252,7 @@ ev_putc:                           ; (putc N) -- emit one character, return nil
     sub pchr, rv, fixtag           ; payload -> pchr (low byte goes to UART)
     call putc
     rv, zero, zero
-    rets
+    ev_rets
 
 ev_apply:                          ; (f args...) -- function application
     push dstk, rst                 ; save arg expressions
@@ -249,7 +265,7 @@ ev_apply:                          ; (f args...) -- function application
     argl, rv, zero
     pop dstk, fn
     call apply
-    rets
+    ev_rets
 
 ; eval2: rst = (A B ...); evaluate A and B in cenv; arg1 = val A, arg2 = val B.
 ; The unevaluated B-expression and the evaluated A are kept on the data stack

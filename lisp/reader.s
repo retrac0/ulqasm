@@ -41,7 +41,7 @@ nn_eof:
 read_expr:
     enter
     call nextns
-    bnz deof, re_eofret
+    bnz deof, re_eof
     beq rc, ['('], re_list
     beq rc, [')'], re_rparen
     beq rc, ['\''], re_quote
@@ -63,11 +63,11 @@ re_quote:
     rets
 re_rparen:
     inc linepos
-    rv, zero, zero
-    rets
-re_eofret:
-    rv, zero, zero
-    rets
+    set pptr, [str_err_rparen]
+    jmp read_err
+re_eof:
+    set pptr, [str_err_eof]
+    jmp read_err
 
 ; read_list: parse list elements until ')' or end of input. rv = list object.
 read_list:
@@ -87,8 +87,8 @@ rl_close:
     rv, zero, zero
     rets
 rl_endret:
-    rv, zero, zero
-    rets
+    set pptr, [str_err_unclosed]
+    jmp read_err
 
 ; read_atom: collect a token into namebuf. If it is all decimal digits -- with
 ; an optional leading '-' -- return a (signed) fixnum; otherwise intern it as a
@@ -98,13 +98,15 @@ read_atom:
     enter
     ni, zero, zero
 ra_loop:
+    bge linepos, linelen, ra_term
     peek_ch rc
     bz rc, ra_term
     beq rc, [' '], ra_term
-    beq rc, ['('], ra_term
     beq rc, [')'], ra_term
+    beq rc, ['('], ra_term
     beq rc, ['\''], ra_term
     beq rc, [';'], ra_term
+    bge ni, [127], ra_toolong
     add nptr, namebuf_base, ni
     st nptr, rc
     inc ni
@@ -113,7 +115,7 @@ ra_loop:
 ra_term:
     add nptr, namebuf_base, ni
     st nptr, zero                  ; null-terminate
-    bz ni, ra_sym                  ; empty token -> intern (degenerate)
+    bz ni, ra_empty
     ; numeric? optional leading '-', then every remaining char a digit '0'..'9'
     nsign, zero, zero
     nck, namebuf_base, zero
@@ -159,3 +161,32 @@ ra_sym:
 ra_isnil:
     rv, zero, zero
     rets
+ra_empty:
+    set pptr, [str_err_empty]
+    jmp read_err
+ra_toolong:
+    bge linepos, linelen, ra_toolong_err
+    peek_ch rc
+    bz rc, ra_toolong_err
+    beq rc, [' '], ra_toolong_err
+    beq rc, ['('], ra_toolong_err
+    beq rc, [')'], ra_toolong_err
+    beq rc, ['\''], ra_toolong_err
+    beq rc, [';'], ra_toolong_err
+    inc linepos
+    jmp ra_toolong
+ra_toolong_err:
+    set pptr, [str_err_token]
+    jmp read_err
+
+; reader_abort: skip the rest of the current input line.
+reader_abort:
+    enter
+    linepos, linelen, zero
+    rets
+
+; read_err: report a reader error and halt (pptr already set).
+read_err:
+    call reader_abort
+    call puts
+    halt

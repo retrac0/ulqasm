@@ -47,6 +47,10 @@ sym_mod:      .word 0
 sym_numeq:    .word 0
 sym_lt:       .word 0
 sym_putc:     .word 0
+%ifeq LISP_DEBUG 1
+sym_trace_on: .word 0
+sym_trace_off:.word 0
+%endif
 
 ; --- GC root block: object-holding cells, scanned in place by the collector.
 ; Every cell here always holds nil or a valid tagged object, never raw scratch.
@@ -77,6 +81,10 @@ roots_end:
 
 ; --- non-root locals (raw values: counters, addresses, chars, flags) -------
 found:  .word 0                   ; assoc: hit flag
+%ifeq LISP_DEBUG 1
+trace_on: .word 0                 ; nonzero => print each eval entry
+dbg_depth:.word 0                 ; scratch for stack-depth printing
+%endif
 
 ; eval numeric scratch
 na:     .word 0
@@ -139,4 +147,9 @@ fwt:    .word 0                   ; forward: candidate to-space address
 fwx:    .word 0                   ; forward: word-address scratch
 fwd:    .word 0                   ; forward: old cdr
 
-namebuf: .fill 40, 0
+; eval expression stack (for error backtraces; not GC-scanned)
+estk_sp:    .word 0
+estk_i:     .word 0
+estk_base:  .word estk_storage
+
+namebuf: .fill 128, 0

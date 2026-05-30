@@ -14,18 +14,23 @@
 ULQAS ?= $(shell cd .. && cabal -v0 list-bin ulqas)
 SIM   ?= ../sim/sim
 
+DEBUG_FLAGS :=
+
 BUILD   := build
 # The interpreter is split across these modules, all %included by lisp.s, plus
 # the shared runtime library in ../lib.
 MODULES := $(wildcard *.s)
 LIB_ALL := $(wildcard ../lib/*.s)
 
-.PHONY: all run mandelbrot test meta-eval clean help
+.PHONY: all run mandelbrot test meta-eval debug edge-cases clean help
 
 all: $(BUILD)/lisp.bin
 
 $(BUILD)/lisp.bin: $(MODULES) $(LIB_ALL) | $(BUILD)
-	$(ULQAS) lisp.s -o $@
+	$(ULQAS) $(DEBUG_FLAGS) lisp.s -o $@
+
+$(BUILD)/lisp-debug.bin: $(MODULES) $(LIB_ALL) | $(BUILD)
+	$(ULQAS) -DLISP_DEBUG=1 lisp.s -o $@
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -46,9 +51,15 @@ test: $(BUILD)/lisp.bin
 meta-eval: $(BUILD)/lisp.bin
 	cat meta_eval.lisp | $(SIM) $(BUILD)/lisp.bin
 
+debug: $(BUILD)/lisp-debug.bin
+	@echo "Built $(BUILD)/lisp-debug.bin (-DLISP_DEBUG=1)"
+
+edge-cases: $(BUILD)/lisp-debug.bin
+	cat edge_cases.lisp | $(SIM) $(BUILD)/lisp-debug.bin
+
 clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, clean"
+	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, debug, edge-cases, clean"
 	@echo "Assemble lisp.s (which %includes data/repl/symbols/gc/primitives/eval/reader/printer/strings)"

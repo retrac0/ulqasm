@@ -139,8 +139,18 @@
 ; silently grow into the data stack and corrupt it. lib/stack.s guards its
 ; defaults with `%ifndef DSTACK_TOP`, so defining them here (before the include)
 ; makes our larger values win.
+%ifndef LISP_DEBUG
+%define LISP_DEBUG 0
+%endif
 %define DSTACK_TOP 0x5FFFF
 %define RSTACK_TOP 0x7FFFF
+%define DSTACK_LO  0x40000
+%define RSTACK_LO  0x60000
+%define STACK_CHECK 1
+%define NAMEBUF_MAX 127
+%define ESTK_MAX 1024
+%define LINEBUF_SIZE 256
+%define LINEBUF_LIMIT 255
 
 %include "../lib/core.s"
 %include "../lib/stack.s"
@@ -153,6 +163,7 @@
 
 %include "data.s"
 %include "types.s"
+%include "debug.s"
 %include "repl.s"
 %include "symbols.s"
 %include "gc.s"
@@ -163,6 +174,11 @@
 %include "strings.s"
 
 %include "../lib/subs.s"
+
+; Eval-stack storage (1024 words). Placed below SYMLIST so it does not
+; collide with the interpreter image growing upward from 0x200.
+.org 0x2800
+estk_storage: .fill 1024, 0
 
 ; --- Layout guard ----------------------------------------------------------
 ; The assembled image (interpreter + library) is emitted upward from 0x200 and

@@ -69,6 +69,9 @@ stk_t2: .word 0
 ; --- generic stack ops (work with any pointer cell) ---
 
 %macro push stk, val
+%ifdef STACK_CHECK
+    blt stk, [DSTACK_LO], stack_overflow
+%endif
     $+4, stk, zero
     0, val, zero
     dec stk
@@ -142,7 +145,15 @@ stk_t2: .word 0
 ; --- subroutine-threaded-code prologue / epilogue ---
 
 %macro enter
+%ifndef STACK_CHECK
     push rstk, ra
+%endif
+%ifdef STACK_CHECK
+    blt rstk, [RSTACK_LO], stack_overflow
+    $+4, rstk, zero
+    0, ra, zero
+    dec rstk
+%endif
 %endm
 
 %macro rets

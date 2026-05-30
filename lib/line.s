@@ -10,14 +10,26 @@
 ; quit cleanly). On EOF with a partial buffer, the partial line is returned
 ; as if it had ended in LF.
 ;
+; Override before %include when a larger input line is needed (e.g. the Lisp
+; reader's 128-byte name buffer):
+;   %define LINEBUF_SIZE 256
+;   %define LINEBUF_LIMIT 255
+
+%ifndef LINEBUF_SIZE
+%define LINEBUF_SIZE 128
+%endif
+%ifndef LINEBUF_LIMIT
+%define LINEBUF_LIMIT 127
+%endif
+
 ; Cells:
-;   linebuf   -- 128-byte buffer
+;   linebuf   -- LINEBUF_SIZE-byte buffer
 ;   linelen   -- number of bytes in linebuf (excluding the null)
 ;   linepos   -- parse cursor into linebuf
 ;   lineof    -- set to 1 by readline on EOF with empty buffer
 ;   linera    -- saved ra (readline is non-leaf; skip_ws is leaf)
 
-linebuf: .fill 128, 0
+linebuf: .fill LINEBUF_SIZE, 0
 linelen: .word 0
 linepos: .word 0
 lineof:  .word 0
@@ -29,7 +41,7 @@ readline:
     linepos, zero, zero
     lineof, zero, zero
 rl_loop:
-    ble [127], linelen, rl_done     ; buffer full, end the line
+    ble [LINEBUF_LIMIT], linelen, rl_done     ; buffer full, end the line
     pchr, UART_IN, zero             ; blocking read
     bz pchr, rl_eof
     beq pchr, [10], rl_done         ; LF terminates (consumed, not stored)
