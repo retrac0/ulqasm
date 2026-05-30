@@ -16,7 +16,7 @@
 
 use std::env;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::process;
 
 const HALT_ADDR: i32 = -1i32; // 0xFFFFFFFF
@@ -44,6 +44,10 @@ struct Sim {
     trace_count: u64,
     // Buffered stdout: flushed on halt / maxcycles / before each blocking read.
     out: io::BufWriter<io::Stdout>,
+    // Flush after each UART write only when stdout is a TTY (interactive REPL).
+    // Piped / redirected runs batch output until halt — avoids a flush syscall
+    // per character, which made Mandelbrot ~100× slower than the cycle count.
+    stream_out: bool,
 }
 
 impl Sim {
@@ -59,6 +63,7 @@ impl Sim {
             trace_limit,
             trace_count: 0,
             out: io::BufWriter::new(io::stdout()),
+            stream_out: io::stdout().is_terminal(),
         }
     }
 
@@ -115,12 +120,9 @@ impl Sim {
         match addr {
             UART_CHAR_OUT_ADDR => {
                 let _ = self.out.write_all(&[val as u8]);
-                // Flush immediately so interactive / piped runs show output as
-                // the guest program emits it. Without this, Mandelbrot (and
-                // anything else that only writes, never reads) batches the
-                // entire image until halt. Reader-driven define echoes still
-                // appeared incrementally because UART in reads flush first.
-                let _ = self.out.flush();
+                if self.stream_out {
+                    let _ = self.out.flush();
+                }
             }
             // The other MMIO addresses ignore writes.
             _ => {}
