@@ -54,7 +54,7 @@ ev_cons:
     ;     them unevaluated: quote, cond, lambda, define.
     ;   * STRICT PRIMITIVES want their arguments already evaluated; each handler
     ;     does that itself (1-arg ops via car+eval; 2-arg ops via eval2, plus
-    ;     untag2 for the fixnum ops): atom eq car cdr cons + - * / mod = < putc.
+    ;     untag2 for the fixnum ops): atom eq car cdr cons + - * / mod = < putc getc.
     ; The beq chain is ordered by call frequency (hot ops first), not by
     ; category, because this is the interpreter's hottest code.
     ;
@@ -91,6 +91,7 @@ ev_cons:
     beq opp, sym_define, ev_define
     beq opp, sym_lambda, ev_lambda
     beq opp, sym_putc,   ev_putc
+    beq opp, sym_getc,   ev_getc
     jmp ev_apply
 
 ev_quote:                          ; (quote X) -> X
@@ -252,6 +253,11 @@ ev_putc:                           ; (putc N) -- emit one character, return nil
     sub pchr, rv, fixtag           ; payload -> pchr (low byte goes to UART)
     call putc
     rv, zero, zero
+    ev_rets
+
+ev_getc:                           ; (getc) -- read one byte from stdin as fixnum
+    call getc
+    tag_fixnum rv, pchr
     ev_rets
 
 ev_apply:                          ; (f args...) -- function application

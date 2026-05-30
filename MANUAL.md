@@ -656,6 +656,7 @@ The runtime library lives in [lib/](lib/):
   subroutines (`lshl`, `lshr`, `lsar`): 32-iteration bit loops. `not` is not a subroutine —
   it expands to a single ULQ instruction (`neg1 - x`).
 - [`lib/putc.s`](lib/putc.s) — `putc` leaf subroutine: send one byte from `pchr` to the UART.
+- [`lib/getc.s`](lib/getc.s) — `getc` leaf subroutine: blocking read of one byte into `pchr`.
 - [`lib/puts.s`](lib/puts.s) — `puts` non-leaf subroutine: send a null-terminated string at `pptr`.
 - [`lib/itoa.s`](lib/itoa.s) — `itoa` non-leaf subroutine: convert `pmv` into the shared digit buffer.
 - [`lib/putdigs.s`](lib/putdigs.s) — `putdigs` non-leaf subroutine: emit the digit buffer in MSB-first order, ending in newline.
@@ -992,8 +993,9 @@ sq
 ```
 
 **Output and the Mandelbrot demo.** Alongside the structural primitives the evaluator adds
-one side-effecting primitive, `(putc N)`, which writes the low byte of fixnum `N` to the
-UART and returns `nil`. With it (and a tiny `(define begin (lambda (a b) b))` to sequence
+port primitives `(putc N)` and `(getc)`: `(putc N)` writes the low byte of fixnum `N` to the
+UART and returns `nil`; `(getc)` blocks on stdin and returns the byte as a fixnum (0 on
+EOF). With them (and a tiny `(define begin (lambda (a b) b))` to sequence
 side effects) the interpreter can draw to the terminal. [lisp/mandelbrot.lisp](lisp/mandelbrot.lisp)
 renders the Mandelbrot set as ASCII art using fixed-point arithmetic (a scale of `S=4096`,
 so a "real" number `r` is stored as the fixnum `round(r·S)`): escape-time iteration with

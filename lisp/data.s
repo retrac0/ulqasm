@@ -47,6 +47,7 @@ sym_mod:      .word 0
 sym_numeq:    .word 0
 sym_lt:       .word 0
 sym_putc:     .word 0
+sym_getc:     .word 0
 %ifeq LISP_DEBUG 1
 sym_trace_on: .word 0
 sym_trace_off:.word 0

@@ -1,6 +1,7 @@
 ; subs.s -- leaf routines (include after demo main, past halt).
 
 %include "putc.s"
+%include "getc.s"
 %include "puts.s"
 %include "itoa.s"
 %include "putdigs.s"

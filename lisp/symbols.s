@@ -37,6 +37,7 @@ init_syms:
     intern_sym sym_numeq,  s_numeq
     intern_sym sym_lt,     s_lt
     intern_sym sym_putc,   s_putc
+    intern_sym sym_getc,   s_getc
     ; Freeze the special-form / user-symbol boundary: every name interned from
     ; here on (i.e. from user input) lands at usr_sym_min or above, which lets
     ; eval route function applications without scanning the special-form table.

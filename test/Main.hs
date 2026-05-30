@@ -1210,6 +1210,11 @@ lispTypedTests =
                  ++ "SYMLIST (0x3000) or it collides with the runtime symbol "
                  ++ "table. Raise SYMLIST/SYMARENA and the semispaces, or shrink "
                  ++ "the code."
+  , testCase "typed: getc reads stdin byte as fixnum" $
+      -- After readline consumes the form line, getc blocks on the next UART byte.
+      assertDemoIO "lisp/lisp.s" 5000000 "(getc)\nA\n" "65\n"
+  , testCase "typed: getc returns 0 on EOF" $
+      assertDemoIO "lisp/lisp.s" 5000000 "(getc)\n" "0\n"
   , testCase "typed: putc emits raw characters" $
       -- Each top-level putc emits its byte, then the REPL prints its nil result.
       assertDemoIO "lisp/lisp.s" 5000000 "(putc 65)(putc 66)(putc 10)\n"
