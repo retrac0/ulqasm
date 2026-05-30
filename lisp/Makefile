@@ -73,4 +73,4 @@ clean:
 
 help:
 	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, debug, edge-cases, safe, clean"
-	@echo "Assemble lisp.s (which %includes data/repl/symbols/gc/primitives/eval/reader/printer/strings)"
+	@echo "Assemble lisp.s (data/repl/symbols/gc/primitives/evaluator/{macros,env,...}/reader/...)"

@@ -115,13 +115,13 @@ asl:    .word 0                   ; assoc: list cursor
 aspair: .word 0                   ; assoc: matched pair
 ex:     .word 0                   ; expression under evaluation
 evbeg_rv: .word 0                   ; evbegin: last evaluated result
+case_key: .word 0                   ; case: key being dispatched
+case_mode: .word 0                  ; nonzero => evcond uses case_key + eca_datums
 roots_end:
 
-; apply/case scratch (non-GC-root)
+; apply scratch (non-GC-root)
 ap_rest:  .word 0
 ap_fix:   .word 0
-case_key: .word 0
-case_cls: .word 0
 
 ; --- non-root locals (raw values: counters, addresses, chars, flags) -------
 found:  .word 0                   ; assoc: hit flag

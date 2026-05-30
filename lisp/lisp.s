@@ -11,7 +11,8 @@
 ;   symbols.s     symbol interning (init_syms, intern, streq)
 ;   gc.s          the allocator (cons) and the stop-and-copy collector
 ;   primitives.s  cons-cell access (car, cdr, cadr, caddr, eq, atom)
-;   eval.s        the metacircular evaluator, special forms, and fixnum arith
+;   evaluator.s   evaluator (%includes macros, env, num, primops, seq, cond,
+;                 logic, bind, define, apply, io, engine)
 ;   reader.s      the recursive-descent reader (refills input on demand)
 ;   printer.s     the writer (print_obj, put_uint)
 ;   strings.s     interned-name / error-message string constants
@@ -168,7 +169,7 @@
 %include "symbols.s"
 %include "gc.s"
 %include "primitives.s"
-%include "eval.s"
+%include "evaluator.s"
 %include "reader.s"
 %include "printer.s"
 %include "strings.s"

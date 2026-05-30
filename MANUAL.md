@@ -917,7 +917,7 @@ It is split across modules, all `%include`d by the entry file [lisp/lisp.s](lisp
 `data.s` (state, constants, the GC root block), `types.s` (the tag scheme as
 predicate/constructor macros, so the four object kinds are defined in one place),
 `repl.s` (entry + read/eval/print loop), `symbols.s` (interning), `gc.s` (the allocator
-and collector), `primitives.s` (cons-cell access), `eval.s` (the evaluator, special forms,
+and collector), `primitives.s` (cons-cell access), `evaluator.s` (the evaluator, special forms,
 and fixnum arithmetic), `reader.s`, `printer.s`, and `strings.s`. The `lisp.s` header
 documents the calling conventions and the GC-safety invariants that hold across these
 modules. Assemble it with `cd lisp && make` (or `ulqas lisp/lisp.s -o lisp.bin`).
