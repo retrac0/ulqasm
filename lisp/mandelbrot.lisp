@@ -11,10 +11,9 @@
 ;
 ; Performance notes (this is an interpreted Lisp on a simulated one-instruction
 ; machine): the fixed-point multiply is inlined as (/ (* a b) 4096) rather than
-; called, and the two innermost functions (`step`, `iter`) are defined LAST so
-; they sit at the front of the global environment, where variable lookup finds
-; them in the fewest steps.  Each (define ...) echoes its name; the picture
-; follows the echoes.
+; called.  step/iter are defined before the render loop; iter is installed with
+; set! so mutual recursion works with lexical closures.  Each (define ...) echoes
+; its name; the picture follows the echoes.
 
 ; Evaluate A (for its side effects) then B, returning B.  Argument evaluation
 ; is left-to-right, so this is our sequencing primitive.
@@ -43,6 +42,22 @@
 (define cxat (lambda (col) (+ -10240 (/ (* col 14336) (- xres 1)))))
 (define cyat (lambda (row) (+ -4710  (/ (* row 9420)  (- yres 1)))))
 
+; Escape-time helpers (mutual recursion via set!).
+(define iter (lambda (zx zy cx cy n) n))
+
+(define step (lambda (zx zy cx cy n zx2 zy2)
+  (cond ((< 16384 (+ zx2 zy2)) n)
+        (t (iter (+ (- zx2 zy2) cx)
+                 (+ (/ (* 2 (* zx zy)) 4096) cy)
+                 cx cy (+ n 1))))))
+
+(begin (set! iter (lambda (zx zy cx cy n)
+  (cond ((= n maxiter) n)
+        (t (step zx zy cx cy n
+                 (/ (* zx zx) 4096)
+                 (/ (* zy zy) 4096))))))
+  nil)
+
 ; Draw one row left to right, then a newline.
 (define drawcol (lambda (col cy)
   (cond ((= col xres) (putc 10))
@@ -54,21 +69,5 @@
   (cond ((= row yres) nil)
         (t (begin (drawcol 0 (cyat row))
                   (drawrow (+ row 1)))))))
-
-; One escape-time step, given the precomputed scaled squares zx2 = zx^2/S and
-; zy2 = zy^2/S.  |z|^2 > 4 (scaled: > 4*4096 = 16384) means the point escaped.
-; new z = (zx2 - zy2 + cx,  2*zx*zy/S + cy).
-(define step (lambda (zx zy cx cy n zx2 zy2)
-  (cond ((< 16384 (+ zx2 zy2)) n)
-        (t (iter (+ (- zx2 zy2) cx)
-                 (+ (/ (* 2 (* zx zy)) 4096) cy)
-                 cx cy (+ n 1))))))
-
-; Escape-time count for c = (cx, cy), starting from z = (zx, zy).
-(define iter (lambda (zx zy cx cy n)
-  (cond ((= n maxiter) n)
-        (t (step zx zy cx cy n
-                 (/ (* zx zx) 4096)
-                 (/ (* zy zy) 4096))))))
 
 (drawrow 0)

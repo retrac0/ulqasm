@@ -72,6 +72,17 @@ sym_display:  .word 0
 sym_eval:     .word 0
 sym_import:   .word 0
 sym_guard:    .word 0
+sym_and:      .word 0
+sym_or:       .word 0
+sym_case:     .word 0
+sym_list:     .word 0
+sym_setcdrbang:.word 0
+sym_zeroq:    .word 0
+sym_numberq:  .word 0
+sym_integerq: .word 0
+sym_exactintegerq:.word 0
+sym_quotient: .word 0
+sym_modulo:   .word 0
 %ifeq LISP_DEBUG 1
 sym_trace_on: .word 0
 sym_trace_off:.word 0
@@ -105,6 +116,12 @@ aspair: .word 0                   ; assoc: matched pair
 ex:     .word 0                   ; expression under evaluation
 evbeg_rv: .word 0                   ; evbegin: last evaluated result
 roots_end:
+
+; apply/case scratch (non-GC-root)
+ap_rest:  .word 0
+ap_fix:   .word 0
+case_key: .word 0
+case_cls: .word 0
 
 ; --- non-root locals (raw values: counters, addresses, chars, flags) -------
 found:  .word 0                   ; assoc: hit flag

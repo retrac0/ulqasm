@@ -93,6 +93,41 @@ do_not:
     bz arg1, do_true
     jmp do_false
 
+; do_fixnum: rv = #t if arg1 is a fixnum.
+do_fixnum:
+    bnfix arg1, do_false
+    jmp do_true
+
+; do_zero: rv = #t if arg1 is fixnum 0.
+do_zero:
+    bnfix arg1, do_false
+    sub na, arg1, fixtag
+    bnz na, do_false
+    jmp do_true
+
+; do_listq: rv = #t if arg1 is a proper list.
+do_listq:
+    enter
+    gtmp, zero, zero
+    bz arg1, dl_true
+dl_loop:
+    bz arg1, dl_true
+    bcons arg1, dl_pair
+    jmp dl_false
+dl_pair:
+    inc gtmp
+    bgt gtmp, [semisize], dl_false
+    arg1, arg1, zero
+    call cdr
+    arg1, rv, zero
+    jmp dl_loop
+dl_true:
+    rv, sym_tf, zero
+    rets
+dl_false:
+    rv, zero, zero
+    rets
+
 ; set_cdr: arg1 = pair, arg2 = new cdr; mutates the pair in place.
 set_cdr:
     enter

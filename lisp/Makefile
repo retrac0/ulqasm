@@ -23,7 +23,7 @@ BUILD   := build
 MODULES := $(wildcard *.s)
 LIB_ALL := $(wildcard ../lib/*.s)
 
-.PHONY: all run mandelbrot test meta-eval debug edge-cases safe clean help
+.PHONY: all run mandelbrot test test-core meta-eval debug edge-cases safe clean help
 
 all: $(BUILD)/lisp.bin
 
@@ -47,9 +47,13 @@ run: $(BUILD)/lisp.bin
 mandelbrot: $(BUILD)/lisp.bin
 	cat mandelbrot.lisp | $(SIM) $(BUILD)/lisp.bin
 
-# Self-checking Lisp test suite (fail-count on the last line must be 0).
+# Self-checking Lisp test suite (harness + prelude + tests; last line must be 0).
 test: $(BUILD)/lisp.bin
-	cat tests.lisp | $(SIM) $(BUILD)/lisp.bin
+	sh run-tests.sh $(BUILD)/lisp.bin
+
+# Core builtins only (no prelude) -- smoke check for bare REPL.
+test-core: $(BUILD)/lisp.bin
+	cat harness.lisp tests.lisp | $(SIM) $(BUILD)/lisp.bin
 
 # Metacircular evaluator demo (meval written in Lisp).
 meta-eval: $(BUILD)/lisp.bin

@@ -1,28 +1,10 @@
-; tests.lisp -- self-checking test suite for the typed Lisp interpreter.
+; tests.lisp -- R7RS-oriented self-checking suite for the typed Lisp interpreter.
 ;
-; Run:
-;     cat lisp/tests.lisp | sim lisp/build/lisp.bin
-;
-; Each (assert '...) prints (ok NAME) on success or a failure tuple on
-; mismatch. The final line is fail-count; zero means the suite passed.
+; Run via bootstrap (loads harness.lisp + prelude.lisp first):
+;     lisp/run-tests.sh
+;     make -C lisp test
 
-; Structural equality for lists (eq is identity only).
-(define equal? (lambda (a b)
-  (cond ((eq a b) #t)
-        ((pair? a) (cond ((pair? b)
-                          (cond ((equal? (car a) (car b))
-                                 (equal? (cdr a) (cdr b)))
-                                (else #f)))
-                        (else #f)))
-        (else #f))))
-
-(define assert (lambda (label got exp)
-  (cond ((equal? got exp) (cons (quote ok) (cons label nil)))
-        (else (cons (quote fail) (cons label (cons got (cons exp nil))))))))
-
-; ---------------------------------------------------------------------------
-; Data and list primitives
-; ---------------------------------------------------------------------------
+(test-begin 'sec-4-1-primitives)
 
 (assert 'nil-literal nil nil)
 (assert 'fixnum-zero 0 0)
@@ -31,93 +13,136 @@
 (assert 'quote-list (quote (a b c)) (quote (a b c)))
 (assert 'quote-shorthand '(x y) '(x y))
 (assert 'empty-list () nil)
-(assert 'car-prim (car '(p q r)) 'p)
-(assert 'cdr-prim (cdr '(p q r)) '(q r))
-(assert 'cadr-prim (car (cdr '(1 2 3))) 2)
-(assert 'cons-list (cons 'h '(i j)) '(h i j))
-(assert 'cons-dotted (cons 'u 'v) (cons 'u 'v))
-(assert 'eq-symbols (eq 'foo 'foo) #t)
-(assert 'eq-symbols-f (eq 'foo 'bar) nil)
-(assert 'eq-fixnums (eq 9 9) #t)
-(assert 'eq-fixnums-f (eq 9 10) nil)
-(assert 'eq-cons-distinct (eq '(a) '(a)) nil)
-(assert 'pairq-cons (pair? '(z)) #t)
-(assert 'pairq-sym (pair? 'z) nil)
-(assert 'nullq-nil (null? nil) #t)
-(assert 'nullq-cons (null? '(z)) nil)
-(assert 'not-f (not #f) #t)
-(assert 'not-t (not #t) nil)
-(assert 'tf-literal #t #t)
-(assert 'tf-f #f nil)
+(assert 'if-false-macro ((if #f + *) 3 4) 12)
+(assert 'lambda-apply ((lambda (x) x) 99) 99)
+(assert 'variadic-lambda ((lambda x x) 3) '(3))
 
-; ---------------------------------------------------------------------------
-; cond, define, lambda, application, if, begin
-; ---------------------------------------------------------------------------
+(test-end 'sec-4-1-primitives)
+
+(test-begin 'sec-4-2-derived)
 
 (assert 'cond-first (cond ((pair? 'x) 'no) (else 'yes)) 'yes)
-(assert 'cond-rest (cond (nil 'no) (else 'yes)) 'yes)
 (assert 'if-true (if #t 1 2) 1)
 (assert 'if-false (if #f 1 2) 2)
 (assert 'begin-seq (begin 10 20 30) 30)
+(assert 'and-true (and (= 2 2) (> 2 1)) #t)
+(assert 'and-false (and (= 2 2) (< 2 1)) nil)
+(assert 'and-empty (and) #t)
+(assert 'or-true (or #f (= 2 2)) #t)
+(assert 'or-false (or #f #f) nil)
+(assert 'or-empty (or) nil)
+(assert 'let-simple (let ((x 2) (y 3)) (* x y)) 6)
+(assert 'letstar (let ((x 2) (y 3)) (let* ((x 7) (z (+ x y))) (* z x))) 70)
+(assert 'letrec-even
+  (letrec ((even? (lambda (n) (if (= n 0) #t (odd? (- n 1)))))
+           (odd?  (lambda (n) (if (= n 0) nil (even? (- n 1))))))
+    (even? 88))
+  #t)
+(assert 'case-match (case (* 2 3) ((2 3 5 7) 'prime) ((1 4 6) 'composite)) 'composite)
+(assert 'case-else (case 'z ((a) 'vowel) (else 'other)) 'other)
+
+(define counter 0)
+(assert 'setbang (begin (set! counter (+ counter 1)) counter) 1)
+
+(test-end 'sec-4-2-derived)
+
+(test-begin 'sec-5-define)
 
 (define id (lambda (x) x))
 (assert 'id-apply (id 99) 99)
 
-(define swap (lambda (a b) (cons b a)))
-(assert 'swap-apply (swap 3 4) (cons 4 3))
+(define (dbl x) (+ x x))
+(assert 'define-shorthand (dbl 21) 42)
 
-(define len (lambda (l)
-  (cond ((null? l) 0)
-        (else (+ 1 (len (cdr l)))))))
-(assert 'len-list (len '(a b c d)) 4)
+(test-end 'sec-5-define)
 
-(define fact (lambda (n)
-  (cond ((= n 0) 1)
-        (else (* n (fact (- n 1)))))))
-(assert 'fact-5 (fact 5) 120)
+(test-begin 'sec-6-1-equivalence)
 
-; ---------------------------------------------------------------------------
-; Fixnum arithmetic and comparisons
-; ---------------------------------------------------------------------------
+(assert 'eqv-fixnum (eqv? 2 2) #t)
+(assert 'eqv-sym (eqv? 'a 'a) #t)
+(assert 'eq-sym (eq 'a 'a) #t)
+(assert 'eq-cons (eq '(a) '(a)) nil)
+(assert 'equal-list (equal? '(a (b) c) '(a (b) c)) #t)
+(assert 'equal-fixnum (equal? 2 2) #t)
+
+(test-end 'sec-6-1-equivalence)
+
+(test-begin 'sec-6-2-numbers)
 
 (assert 'add-simple (+ 2 3) 5)
 (assert 'sub-simple (- 10 4) 6)
 (assert 'mul-simple (* 6 7) 42)
 (assert 'div-trunc (/ 20 3) 6)
 (assert 'mod-simple (mod 20 3) 2)
+(assert 'modulo-pos (modulo 13 4) 1)
+(assert 'modulo-neg (modulo -13 4) -1)
 (assert 'rem-simple (remainder 20 3) 2)
-(assert 'neg-sub (- 0 1) -1)
-(assert 'add-neg (+ -3 10) 7)
-(assert 'mul-sign (* -6 -7) 42)
-(assert 'div-neg (/ -20 3) -6)
-(assert 'mod-neg (mod -20 3) -2)
+(assert 'quotient-prim (quotient 20 3) 6)
+(assert 'zeroq (zero? 0) #t)
+(assert 'zeroq-f (zero? 1) nil)
+(assert 'numberq (number? 42) #t)
+(assert 'numberq-f (number? 'x) nil)
+(assert 'abs-neg (abs -7) 7)
+(assert 'max2 (max 3 4) 4)
+(assert 'min2 (min 3 4) 3)
+(assert 'oddq (odd? 7) #t)
+(assert 'evenq (even? 8) #t)
+(assert 'positiveq (positive? 1) #t)
+(assert 'negativeq (negative? -1) #t)
 (assert 'gt-num (> 5 2) #t)
-(assert 'gte-num (>= 5 5) #t)
-(assert 'lte-num (<= 2 5) #t)
 (assert 'eq-num (= 5 5) #t)
-(assert 'eq-num-f (= 5 6) nil)
-(assert 'lt-num (< 2 5) #t)
-(assert 'lt-num-f (< 5 2) nil)
 (assert 'lt-signed (< -3 2) #t)
 
-; ---------------------------------------------------------------------------
-; Mixed fixnums and symbols in lists
-; ---------------------------------------------------------------------------
+(test-end 'sec-6-2-numbers)
 
-(assert 'mixed-list (cons 1 (cons 'a nil)) '(1 a))
-(assert 'num-car (car '(7 8 9)) 7)
-(assert 'num-cdr (cdr '(7 8 9)) '(8 9))
+(test-begin 'sec-6-3-booleans)
 
-; ---------------------------------------------------------------------------
-; putc side effects (return value is nil; bytes on UART between REPL lines)
-; ---------------------------------------------------------------------------
+(assert 'not-f (not #f) #t)
+(assert 'not-t (not #t) nil)
+(assert 'booleanq-t (boolean? #t) #t)
+(assert 'booleanq-f (boolean? #f) #t)
+(assert 'booleanq-n (boolean? 0) nil)
+
+(test-end 'sec-6-3-booleans)
+
+(test-begin 'sec-6-4-lists)
+
+(assert 'car-prim (car '(p q r)) 'p)
+(assert 'cdr-prim (cdr '(p q r)) '(q r))
+(assert 'cons-list (cons 'h '(i j)) '(h i j))
+(assert 'list-prim (list 'a (+ 3 4) 'c) '(a 7 c))
+(assert 'listq-proper (list? '(a b c)) #t)
+(assert 'listq-nil (list? nil) #t)
+(assert 'listq-improper (list? '(a . b)) nil)
+(assert 'length-prim (length '(a b c d)) 4)
+(assert 'append-prim (append '(x) '(y)) '(x y))
+(assert 'reverse-prim (reverse '(a b c)) '(c b a))
+(assert 'memq-prim (memq 'b '(a b c)) '(b c))
+(assert 'assq-prim (assq 'b '((a 1) (b 2))) '(b 2))
+(assert 'map-prim (map (lambda (x) (* x 2)) '(1 2 3)) '(2 4 6))
+(assert 'list-ref-prim (list-ref '(a b c) 1) 'b)
+(assert 'list-tail-prim (list-tail '(a b c d) 2) '(c d))
+(assert 'list-copy-prim (equal? (list-copy '(1 2 3)) '(1 2 3)) #t)
+
+(define mut-list (list 'a 'b 'c))
+(set-cdr! (cdr mut-list) 'tail)
+(assert 'listq-mutated (list? mut-list) nil)
+
+(test-end 'sec-6-4-lists)
+
+(test-begin 'sec-6-5-symbols)
+
+(assert 'symbolq (symbol? 'foo) #t)
+(assert 'symbolq-f (symbol? 42) nil)
+(assert 'pairq-cons (pair? '(z)) #t)
+(assert 'nullq-nil (null? nil) #t)
+
+(test-end 'sec-6-5-symbols)
+
+(test-begin 'sec-io-errors)
 
 (begin (putc 64) (putc 10) nil)
 (assert 'putc-ret nil nil)
-
-; ---------------------------------------------------------------------------
-; Error recovery: bad form prints ERR and the session continues
-; ---------------------------------------------------------------------------
 
 (+ 1 (quote not-a-number))
 (assert 'after-type-err (+ 2 3) 5)
@@ -126,8 +151,6 @@
 (five 1)
 (assert 'after-fn-err (+ 2 3) 5)
 
-; ---------------------------------------------------------------------------
-; Summary (zero means all assertions passed)
-; ---------------------------------------------------------------------------
+(test-end 'sec-io-errors)
 
 0

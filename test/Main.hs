@@ -134,7 +134,10 @@ assertDemoLispFile maxCycles script expectedOutput = do
 -- | Run tests.lisp and require fail-count == 0 with no (fail ...) lines.
 assertLispTestSuite :: FilePath -> Int -> Assertion
 assertLispTestSuite script maxCycles = do
-  src <- readFile script
+  harness <- readFile "lisp/harness.lisp"
+  prelude <- readFile "lisp/prelude.lisp"
+  tests   <- readFile script
+  let src = harness ++ prelude ++ tests
   r <- assembleFile oisc32Target "lisp/lisp.s" ["demos"] M.empty
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))

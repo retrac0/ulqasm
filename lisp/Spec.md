@@ -1,13 +1,14 @@
 # Lisp interpreter language specification
 
 This document describes the language accepted by the typed Lisp interpreter
-(`lisp.s` and its modules). It is a small, McCarthy-style Lisp descended from
-the purely symbolic prototype in `demos/13_protolisp.s`, extended with fixnums
-and a copying garbage collector.
+(`lisp.s` and its modules): a McCarthy-style Lisp with lexical closures, fixnums,
+and a copying garbage collector, oriented toward an R7RS *small language* fixnum
+subset.
 
-Programs are fed to the interpreter on standard input (UART); each top-level form
-is read, evaluated, and printed on its own line. There is no file loader and no
-module system.
+Programs are fed on standard input (UART); each top-level form is read,
+evaluated, and printed on its own line. There is no file loader and no module
+system. The test bootstrap (`run-tests.sh`) concatenates `harness.lisp`,
+`prelude.lisp`, and `tests.lisp`; the bare REPL does **not** load the prelude.
 
 ## Lexical syntax
 
@@ -16,29 +17,27 @@ Input is a sequence of **s-expressions** separated by whitespace.
 | Construct | Meaning |
 |-----------|---------|
 | `(e …)` | list (proper or improper) |
+| `(a . b)` | dotted pair (improper list) |
 | `'e` | shorthand for `(quote e)` |
 | `()` | empty list, read as `nil` |
-| `sym` | symbol (see below) |
+| `#t`, `#f` | boolean literals (both read as symbols; see below) |
+| `sym` | symbol |
 | `123`, `-5` | fixnum literal (decimal) |
 | `; …` | comment to end of line |
+| `#; e` | discarded (comment) s-expression |
 
-**Whitespace** is space. Newlines separate input lines but also act as
-whitespace between forms within a line.
+**Whitespace** is space and newline.
 
 **Symbols** are non-empty sequences of characters that are not whitespace and
-not `(`, `)`, `'`, or `;`. Symbol names are case-sensitive. The token `nil` is
-read as the empty list, not as a symbol. A lone `-` is the subtraction operator
-symbol, not a number.
+not `(`, `)`, `'`, `;`, or `.` (when used as a token delimiter). The token
+`nil` is read as the empty list. A lone `-` is the subtraction symbol, not a
+number.
 
-**Numbers** are optional `-` followed by one or more digits `0`–`9`. There is no
-floating-point syntax, no radix prefix, and no `+` sign prefix.
+**Numbers** are optional `-` followed by digits. No floats, radix prefixes, or
+`+` sign.
 
-**Limits:** a single token may be at most **127 characters**. An input line may
-be at most **255 characters** (excluding the newline). Reader errors on bad
-syntax **halt the program** (they do not return to the REPL).
-
-**Not supported in source text:** dotted-pair reader syntax such as `(a . b)`.
-Improper lists must be built with `cons`, e.g. `(cons 'a 'b)`.
+**Limits:** token length ≤ **127**; input line ≤ **255** characters (excluding
+newline). Reader errors **halt** the program.
 
 ## Data types
 
@@ -46,263 +45,158 @@ Every value is one of four kinds, represented as a single 32-bit tagged word:
 
 | Type | Description |
 |------|-------------|
-| **nil** | The empty list; also the false value in tests. Printed as `nil`. |
-| **symbol** | Interned name; permanent, never moved by the collector. |
-| **fixnum** | Immediate signed integer; no heap allocation. |
-| **cons** | A pair `[car, cdr]` in the heap; the only collected type. |
+| **nil** | Empty list; also used as false in tests |
+| **symbol** | Interned name; permanent |
+| **fixnum** | Immediate signed integer |
+| **cons** | Heap pair; collected by copying GC |
 
-There are no strings, characters, vectors, rationals, or flonums as distinct
-types. “Booleans” are the symbols **`t`** (true) and **`nil`** (false).
+There are no strings, characters, vectors, or numeric tower beyond fixnums.
+
+### Booleans and `#f`
+
+The reader accepts `#t` and `#f`. **`#f` reads as `nil`** (same object). In
+tests, **`t`** (bound to itself) is true and **`nil`** is false. This differs
+from R7RS, where `#f` and `'()` are distinct.
 
 ### Fixnum range and arithmetic
 
-Fixnums hold a **30-bit signed** payload: **−2²⁹ … 2²⁹−1** (−536 870 912 …
-536 870 911). Results of `+`, `-`, and `*` are reduced modulo 2³⁰ (two’s
-complement wrap). Division and remainder use signed operations on the extended
-values:
-
-- `/` truncates toward **zero**.
-- `mod` returns the remainder with the **sign of the dividend**.
+Fixnums hold a **30-bit signed** payload: **−2²⁹ … 2²⁹−1**. `+`, `-`, and `*`
+wrap modulo 2³⁰. `/` truncates toward zero; `mod` and `remainder` follow the
+dividend sign; **`modulo`** adjusts toward the divisor sign (see tests for
+negative cases). Binary `+`, `-`, `*`, `/` only (no variadic fold yet).
 
 Passing a non-fixnum to a numeric primitive is a runtime error.
 
 ## Evaluation
 
-Evaluation is defined by a metacircular `eval` over a single **current
-environment** (an association list).
-
-### Self-evaluating and symbol lookup
-
-| Form | Result |
-|------|--------|
-| fixnum | itself |
-| `(lambda …)` | itself (unevaluated list) |
-| `nil` | `nil` |
-| symbol | value bound in the current environment, or **the symbol itself** if unbound |
-
-Unbound symbols **self-evaluate** rather than raising an error. Only `t` is
-pre-bound at startup (to `t`); all other symbols start unbound.
+Evaluation uses **lexical closures**: `(lambda env params body)` captures `env`
+at definition time. Unbound variables are **errors** (not self-evaluating).
 
 ### Combination forms
 
-`(op arg …)` dispatches on `op`:
-
-- If `op` is a **special form** name, the form is handled specially (arguments
-  may be unevaluated).
-- Otherwise `op` is evaluated to a function value, arguments are evaluated
-  left-to-right into a list, and **apply** is invoked.
-
-### Argument evaluation order
-
-All strict primitives and user applications evaluate arguments **left to
-right**. There is no guaranteed order across unrelated subexpressions beyond
-what this implies.
+`(op arg …)` — if `op` is a special form, it is handled specially; otherwise
+`op` is evaluated, arguments are evaluated left-to-right, and **apply** runs.
 
 ## Special forms
 
-Special forms receive unevaluated argument subexpressions (except where noted).
+| Form | Semantics |
+|------|-----------|
+| `(quote e)` | Unevaluated `e` |
+| `(if test con alt)` | Short-circuit conditional |
+| `(begin e …)` | Sequence; value of last form |
+| `(cond (test expr) … (else expr))` | First true test wins; **`else`** supported |
+| `(and e …)` | Short-circuit; `(and)` → `#t` |
+| `(or e …)` | Short-circuit; `(or)` → `#f` |
+| `(case key ((datum …) expr) … (else expr))` | `eq?` dispatch on datum lists |
+| `(let ((var init) …) body …)` | Parallel bindings |
+| `(let* ((var init) …) body …)` | Sequential bindings |
+| `(letrec ((var init) …) body …)` | Recursive bindings |
+| `(set! var expr)` | Mutate binding in current env |
+| `(lambda params body)` | Closure; **`params` may be a single rest symbol** |
+| `(define name expr)` | Top-level or internal binding |
+| `(define (f x …) body …)` | Function shorthand |
+| `(list e …)` | Evaluate args left-to-right, build list |
+| `(lambda x body)` | Rest param: `x` receives all arguments as a list |
 
-### `(quote e)`
+## Primitives (strict unless noted)
 
-Returns `e` without evaluation. `'e` is equivalent.
-
-### `(lambda (x …) body)`
-
-Returns the list `(lambda (x …) body)` as a function value. **`body` is a
-single expression**, not an implicit `begin` sequence. Use `(define begin
-(lambda (a b) b))` or nested calls for sequencing.
-
-There is no `lambda` rest argument or optional-parameter syntax.
-
-### `(define name e)`
-
-Evaluates `e`, binds **`name` globally** (in the top-level environment), and
-returns **`name`** (the symbol). `define` always extends the global environment;
-there is no internal `define` or lexical `define`.
-
-### `(cond (test expr) …)`
-
-Evaluates clauses in order. For the first clause whose **test** evaluates to a
-non-`nil` value, evaluates that clause’s **expr** and returns its value. If no
-clause matches, returns `nil`. Only the chosen consequent is evaluated.
-
-There is no `else` keyword; use `(t expr)` as the final clause.
-
-## Primitives
-
-All primitives below are **strict** (arguments evaluated first) except the
-special forms above.
-
-### List operations
+### List / type
 
 | Form | Result |
 |------|--------|
-| `(atom e)` | `t` if `e` is nil, a symbol, or a fixnum; `nil` if `e` is a cons |
-| `(eq a b)` | `t` if `a` and `b` are the **same object** (identity), else `nil` |
-| `(car e)` | car of `e` if `e` is a cons; **`nil` if `e` is an atom** |
-| `(cdr e)` | cdr of `e` if `e` is a cons; **`nil` if `e` is an atom** |
-| `(cons a b)` | new pair `(a . b)` |
+| `(atom e)` | `t` if not a cons |
+| `(pair? e)` | `t` if cons |
+| `(null? e)` | `t` if nil |
+| `(list? e)` | `t` if proper list (host walk) |
+| `(car e)` / `(cdr e)` | Error if not a pair |
+| `(cons a b)` | New pair |
+| `(set-cdr! pair val)` | Mutate cdr; returns `val` |
+| `(eq a b)` / `(eqv? a b)` | Identity (`eqv?` alias for fixnums) |
+| `(not e)` | Boolean not |
 
-`eq` compares pointer identity. Two equal-looking lists built separately are
-**not** `eq`. Two fixnums with the same value **are** `eq`.
+### Numbers
 
-### Fixnum arithmetic
+| Form | Notes |
+|------|-------|
+| `(+ a b)`, `(- a b)`, `(* a b)`, `(/ a b)` | Binary only |
+| `(= a b)`, comparisons | Fixnums only |
+| `(mod a b)`, `(remainder a b)`, `(modulo a b)` | |
+| `(quotient a b)` | Alias of `/` |
+| `(zero? n)`, `(number? x)`, `(integer? x)`, `(exact-integer? x)` | Fixnum predicates |
 
-| Form | Meaning |
-|------|---------|
-| `(+ a b)` | sum |
-| `(- a b)` | difference |
-| `(* a b)` | product |
-| `(/ a b)` | quotient; error if `b` is zero |
-| `(mod a b)` | remainder; error if `b` is zero |
-| `(= a b)` | `t` if equal, else `nil` |
-| `(< a b)` | `t` if `a` less than `b`, else `nil` |
-
-Comparisons and arithmetic require both operands to be fixnums.
-
-### Port I/O
+### I/O
 
 | Form | Meaning |
 |------|---------|
-| `(putc n)` | Emit low byte of fixnum `n` to stdout; return `nil` |
-| `(getc)` | Blocking read of one byte from stdin; return its ASCII value as a fixnum (0 on EOF) |
-
-Side-effecting output does not suppress the REPL’s normal printing of the form’s
-return value unless you structure the program to avoid extra top-level forms.
+| `(putc n)` | Emit byte; return `nil` |
+| `(getc)` | Read byte as fixnum |
 
 ## Function application
 
-Application `(f arg …)`:
+1. Evaluate operator and arguments.
+2. Require `(lambda env params body)` (or rest-param variant).
+3. **pairlis** binds parameters; rest symbol binds the argument list.
+4. Evaluate body in extended lexical environment.
 
-1. Evaluate `f` to a value `fn`.
-2. Evaluate each argument left-to-right.
-3. Require `fn` to be a list `(lambda (param …) body)`; otherwise **error**.
-4. Bind `param …` to the argument values in an environment formed by pairing
-   parameters with arguments and **prepending those bindings onto the global
-   environment**.
-5. Evaluate `body` in that environment.
+Arity is checked for fixed parameter lists; too many or too few arguments error.
 
-Important consequences:
+## Prelude (test bootstrap only)
 
-- Closures are **not** lexical in the Scheme sense. Free variables in `body` are
-  looked up in an environment that extends the **current global environment** at
-  call time, not the environment where the `lambda` was created.
-- **Extra arguments** are ignored (pairing stops when the parameter list ends).
-- **Too few arguments** leave remaining parameters unbound; lookups fall through
-  to the global environment or self-evaluation.
-- There is no built-in `apply`, `map`, `eval`, or macro system.
+`prelude.lisp` defines `list?`, `length`, `append`, `reverse`, `memq`, `assq`,
+`member`, `assoc`, `list-tail`, `list-ref`, `list-copy`, `make-list`, `abs`,
+`max`, `min`, parity and sign predicates, `boolean?`, `symbol?`, `map`,
+`for-each`, folds, etc. These are **not** loaded by the bare REPL.
 
-## Top-level REPL
+## Testing
 
-The entry point runs a read–eval–print loop:
+```sh
+make -C lisp test          # harness + prelude + tests.lisp
+make -C lisp test-core     # harness + tests (no prelude)
+cabal test                 # includes lisp-typed group
+```
 
-1. Skip whitespace and comments; read one expression (refilling input by line).
-2. Set the current environment to the global environment.
-3. Evaluate the expression.
-4. Print the result in **read-ish** form (see Printing), followed by a newline.
-5. Repeat until end of input, then halt.
+The suite prints `(ok name)` / `(fail …)` lines and ends with `0` on success.
 
-`define` at top level echoes the defined name because the REPL prints the
-return value of every form.
+## R7RS conformance matrix (fixnum subset)
 
-## Printing
+| Area | Status | Notes |
+|------|--------|-------|
+| 4.1 Primitives | **partial** | quote, if, lambda, apply; no strings/vectors |
+| 4.2 Derived | **partial** | let/let*/letrec, set!, begin, cond, and/or, case; no do, guard, macros |
+| 5 Definitions | **partial** | define + internal define in bodies |
+| 6.1 Equivalence | **partial** | eq/eqv/equal? (prelude); `#f`/`'()` divergence |
+| 6.2 Numbers | **partial** | Fixnums only; binary arithmetic |
+| 6.3 Booleans | **partial** | not, boolean? |
+| 6.4 Lists | **partial** | list, list?, set-cdr!, prelude helpers |
+| 6.5 Symbols | **partial** | symbol?, atom |
+| Numeric tower | **omitted** | |
+| Strings/chars/vectors | **omitted** | |
+| Macros/quasiquote | **omitted** | |
+| Modules | **omitted** | |
 
-`print_obj` renders values as follows:
+## Intentional divergences
 
-| Value | Printed as |
-|-------|------------|
-| `nil` | `nil` |
-| symbol | its name |
-| fixnum | decimal, with `-` prefix if negative |
-| cons | `(elem …)` with spaces; improper tails as `(a b . c)` |
-
-There is no string quote syntax in output; symbols print bare.
+| R7RS | This interpreter |
+|------|------------------|
+| `#f` distinct from `'()` | `#f` reads as `nil` |
+| Full numeric tower | Fixnums only, 30-bit wrap |
+| Variadic `+`, `-`, `*` | Binary forms only |
+| `eqv?` on generic types | Aliased to `eq` for supported types |
+| Standard `(scheme base)` | No imports |
 
 ## Errors
 
-### Runtime errors
+Runtime errors print `ERR: …` and optional `at:` backtraces, then return to the
+REPL without printing a value. Reader errors halt.
 
-Runtime errors print a message to stdout, optionally followed by **`at:`**
-lines showing expressions on the evaluation stack (outermost first), then control
-returns to the REPL **without printing a result** for the failing form. Both the
-data stack and return stack are reset; the global environment and already-read
-input state are preserved.
+## Memory
 
-| Message | Cause |
-|---------|--------|
-| `ERR: not a number` | non-fixnum passed to arithmetic or comparison |
-| `ERR: not a function` | apply to a non-`(lambda …)` value |
-| `ERR: heap exhausted` | no memory after garbage collection |
-| `ERR: stack overflow` | data or return stack exhausted |
+Stop-and-copy GC over cons cells (~131K cells per semispace by default). Symbols
+and fixnums are immediate.
 
-After an error, subsequent forms evaluate normally.
+## Further reading
 
-### Reader errors
-
-Reader errors print a message and **halt** the interpreter (no recovery):
-
-| Message | Cause |
-|---------|--------|
-| `ERR: unclosed list` | EOF before closing `)` |
-| `ERR: unexpected ')'` | stray `)` |
-| `ERR: unexpected end of input` | EOF where a form was required |
-| `ERR: empty token` | whitespace-delimited empty token |
-| `ERR: token too long` | token exceeds 127 characters |
-
-## Memory and garbage collection
-
-Cons cells are allocated from a **semispace**; when full, a **stop-and-copy**
-collector reclaims unreachable conses. Symbols and fixnums are not collected.
-Approximately **131 072 cons cells** are usable at once (one semispace of
-131 072 two-word cells). Deep recursion consumes separate fixed **data** and
-**return** stacks (128 Ki words each by default).
-
-## Major differences from Scheme
-
-This language is intentionally much smaller than R⁵RS/R⁷RS Scheme. The most
-important divergences:
-
-| Topic | This interpreter | Typical Scheme |
-|-------|------------------|----------------|
-| **Numeric tower** | Fixnums only (−2²⁹…2²⁹−1), wrapping arithmetic | Rationals, floats, complex, bignums (implementation-dependent) |
-| **True/false** | symbols `t` / `nil`; any non-`nil` is true in `cond` | `#t` / `#f`; often only `#f` is false |
-| **Unbound variables** | Self-evaluate | Error (unless interactive top level) |
-| **`eq`** | Identity on symbols, fixnums, and cons pointers | Same idea, but Scheme also has `eqv?` / `equal?` |
-| **Scoping** | Dynamic extension of **global** env on apply | Lexical closures (`let`, internal `define`, etc.) |
-| **`define`** | Top-level only; binds globally; returns symbol | Lexical bindings, internal definitions, `define` syntax for functions |
-| **`lambda`** | Single body expression | `begin` body, rest args, `lambda` literals |
-| **`cond`** | No `else`; use `(t …)` | `else` keyword |
-| **`car` / `cdr` on atoms** | Return `nil` silently | Usually an error |
-| **Special forms** | Small fixed set | Adds `if`, `let`, `set!`, `quasiquote`, macros, … |
-| **Reader** | `'`, lists, symbols, decimal ints; no `#` dispatch | Vectors, chars, strings, booleans, radixes, `#(…)`, `#\space`, … |
-| **Dotted lists in source** | Not readable; use `cons` | `(a . b)` syntax |
-| **Strings / chars** | None (names are symbols only) | Distinct string and character types |
-| **Port I/O** | `putc`, `getc` | `read`, `write`, ports, formatting |
-| **Errors** | Fixed messages; reader errors halt | Standard condition types; often recoverable |
-| **Evaluation** | One shared `eval`; no `eval` primitive exposed | `eval`, usually hygienic macros |
-| **Arity** | Extra args ignored; missing args leave params unbound | Usually arity checks or rest parameters |
-| **Comments** | `;` to end of line | `#;` s-expr comments, block comments in some implementations |
-| **Mutability** | No `set!`; environments extended by rebinding cons cells at the front | `set!`, mutable strings/vectors in many implementations |
-| **GC model** | Exposed only via `cons` allocation limits | Implementation-defined; usually transparent |
-
-Despite the name “Lisp” and the shared S-expression surface syntax, programs
-written for Scheme will not port without addressing scoping, the numeric tower,
-error behavior, and the smaller special-form set. The included `meta_eval.lisp`
-shows the core that *is* shared with classic McCarthy Lisp: `quote`, `cond`,
-`lambda`, association-list environments, and application.
-
-## Built-in names at startup
-
-The following symbols are interned before user code runs and are treated as
-special forms or primitives: `quote`, `atom`, `eq`, `car`, `cdr`, `cons`,
-`cond`, `lambda`, `define`, `+`, `-`, `*`, `/`, `mod`, `=`, `<`, `putc`, `getc`, plus
-constants `t` and `nil`.
-
-All other symbols come from user input or `define`.
-
-## Further reading in this tree
-
-- `tests.lisp` — executable conformance checks for the behaviors above.
-- `meta_eval.lisp` — metacircular evaluator demo (subset of the host language).
-- `mandelbrot.lisp` — larger example using fixnum math and `putc`.
-- `lisp.s` header comment — implementation memory map and GC root set.
+- `tests.lisp` — R7RS-oriented self-check suite
+- `harness.lisp` — `equal?`, `assert`, section markers
+- `meta_eval.lisp` — metacircular demo
+- `lisp.s` — memory map and root set

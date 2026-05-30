@@ -1,7 +1,11 @@
 ; prelude.lisp -- small Scheme-style library for the four-type interpreter.
-; Load with: cat lisp/prelude.lisp | sim lisp/build/lisp.bin
+; Normally loaded via run-tests.sh (after harness.lisp). Manual load:
+;     cat lisp/prelude.lisp | sim lisp/build/lisp.bin
 
-(define list? (lambda (x) (or (null? x) (pair? x))))
+(define list? (lambda (x)
+  (cond ((null? x) #t)
+        ((pair? x) (list? (cdr x)))
+        (else #f))))
 
 (define length (lambda (l)
   (cond ((null? l) 0)
@@ -15,15 +19,6 @@
   (cond ((null? l) nil)
         (else (append (reverse (cdr l)) (cons (car l) nil))))))
 
-(define equal? (lambda (a b)
-  (cond ((eq a b) #t)
-        ((pair? a) (cond ((pair? b)
-                          (if (equal? (car a) (car b))
-                              (equal? (cdr a) (cdr b))
-                              #f))
-                         (else #f)))
-        (else #f))))
-
 (define memq (lambda (x l)
   (cond ((null? l) nil)
         ((eq x (car l)) l)
@@ -33,6 +28,51 @@
   (cond ((null? al) nil)
         ((eq x (car (car al))) (car al))
         (else (assq x (cdr al))))))
+
+(define member (lambda (x l)
+  (cond ((null? l) nil)
+        ((equal? x (car l)) l)
+        (else (member x (cdr l))))))
+
+(define assoc (lambda (x al)
+  (cond ((null? al) nil)
+        ((equal? x (car (car al))) (car al))
+        (else (assoc x (cdr al))))))
+
+(define list-tail (lambda (l n)
+  (cond ((= n 0) l)
+        ((null? l) nil)
+        (else (list-tail (cdr l) (- n 1))))))
+
+(define list-ref (lambda (l n)
+  (car (list-tail l n))))
+
+(define list-copy (lambda (l)
+  (cond ((null? l) nil)
+        (else (cons (car l) (list-copy (cdr l)))))))
+
+(define make-list (lambda (n fill)
+  (cond ((= n 0) nil)
+        (else (cons fill (make-list (- n 1) fill))))))
+
+(define abs (lambda (n)
+  (cond ((< n 0) (- 0 n))
+        (else n))))
+
+(define max (lambda (a b) (if (> a b) a b)))
+(define min (lambda (a b) (if (< a b) a b)))
+
+(define positive? (lambda (n) (> n 0)))
+(define negative? (lambda (n) (< n 0)))
+(define odd? (lambda (n) (= (mod n 2) 1)))
+(define even? (lambda (n) (= (mod n 2) 0)))
+
+(define boolean? (lambda (x)
+  (cond ((eq x #t) #t)
+        ((eq x #f) #t)
+        (else nil))))
+(define symbol? (lambda (x) (and (atom x) (not (number? x)) (not (null? x))
+                                 (not (boolean? x)))))
 
 (define map (lambda (f l)
   (cond ((null? l) nil)
@@ -50,5 +90,4 @@
   (cond ((null? l) init)
         (else (f (car l) (fold-right f init (cdr l)))))))
 
-(define listq-ok (equal? (map (lambda (x) (* x 2)) '(1 2 3)) '(2 4 6)))
-listq-ok
+nil

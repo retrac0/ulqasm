@@ -71,6 +71,17 @@ init_syms:
     intern_sym sym_eval,   s_eval
     intern_sym sym_import, s_import
     intern_sym sym_guard,  s_guard
+    intern_sym sym_and,    s_and
+    intern_sym sym_or,     s_or
+    intern_sym sym_case,   s_case
+    intern_sym sym_list,   s_list
+    intern_sym sym_setcdrbang,s_setcdrbang
+    intern_sym sym_zeroq,  s_zeroq
+    intern_sym sym_numberq,s_numberq
+    intern_sym sym_integerq,s_integerq
+    intern_sym sym_exactintegerq,s_exactintegerq
+    intern_sym sym_quotient,s_quotient
+    intern_sym sym_modulo, s_modulo
     usr_sym_min, sym_free, zero
     bind_sym sym_tf, sym_tf
     bind_sym sym_ff, zero
