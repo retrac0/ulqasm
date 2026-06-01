@@ -72,6 +72,11 @@ sym_display:  .word 0
 sym_eval:     .word 0
 sym_import:   .word 0
 sym_guard:    .word 0
+sym_fluid:    .word 0
+sym_signal:   .word 0
+sym_reset:    .word 0
+sym_shift:    .word 0
+sym_cont:     .word 0
 sym_and:      .word 0
 sym_or:       .word 0
 sym_case:     .word 0
@@ -92,7 +97,16 @@ sym_trace_off:.word 0
 ; Every cell here always holds nil or a valid tagged object, never raw scratch.
 roots_lo:
 genv:   .word 0                   ; global environment (assoc list)
-cenv:   .word 0                   ; current environment for eval
+denv:   .word 0                   ; dynamic env: list of binding alists
+cenv:   .word 0                   ; current lexical environment for eval
+gstk:   .word 0                   ; guard handler stack
+dlim:   .word 0                   ; nonzero while inside reset
+exn:    .word 0                   ; exception object for guard
+gask:   .word 0                   ; guard: handler variable name
+gcls:   .word 0                   ; guard: handler clauses list
+gbod:   .word 0                   ; guard: body expression list
+shift_rv: .word 0                 ; value passed to continuation invoke
+shift_k:  .word 0                 ; shift: escape continuation passed to proc
 arg1:   .word 0                   ; generic argument / cons inputs
 arg2:   .word 0
 rv:     .word 0                   ; generic return value
@@ -125,6 +139,8 @@ ap_fix:   .word 0
 
 ; --- non-root locals (raw values: counters, addresses, chars, flags) -------
 found:  .word 0                   ; assoc / case: hit flag (not a GC object)
+dfl:    .word 0                   ; lookup: dynamic frame cursor
+k_invoked: .word 0                ; shift: set when k is invoked
 %ifeq LISP_DEBUG 1
 trace_on: .word 0                 ; nonzero => print each eval entry
 dbg_depth:.word 0                 ; scratch for stack-depth printing

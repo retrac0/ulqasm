@@ -60,19 +60,11 @@ ev_setbangf:
     pop dstk, arg2
     pop dstk, ask
     push dstk, arg2
-    call set_binding
+    call set_binding_lookup
     rv, arg2, zero
     ev_rets
 
 ev_listf:
     elst, rst, zero
     call evlis
-    ev_rets
-
-; (guard ...) -- body only until dynamic binding is implemented.
-ev_guardf:
-    arg1, rst, zero
-    call cddr
-    elst, rv, zero
-    call evbegin
     ev_rets

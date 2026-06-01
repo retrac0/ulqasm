@@ -71,6 +71,11 @@ init_syms:
     intern_sym sym_eval,   s_eval
     intern_sym sym_import, s_import
     intern_sym sym_guard,  s_guard
+    intern_sym sym_fluid,  s_fluid
+    intern_sym sym_signal, s_signal
+    intern_sym sym_reset,  s_reset
+    intern_sym sym_shift,  s_shift
+    intern_sym sym_cont,   s_cont
     intern_sym sym_and,    s_and
     intern_sym sym_or,     s_or
     intern_sym sym_case,   s_case

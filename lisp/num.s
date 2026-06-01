@@ -39,12 +39,66 @@ u2_no:
 
 ; --- arithmetic -------------------------------------------------------------
 
+; ev_add: () => 0, (x) => x, (x y) => eval2, (x y z ...) => left fold
 ev_add:
+    bz rst, ev_add_zero
+    push dstk, rst
+    arg1, rst, zero
+    call cdr
+    bz rv, ev_add_unary
+    arg1, rv, zero
+    call cdr
+    bz rv, ev_add_binary
+    na, zero, zero
+    jmp ev_add_loop
+ev_add_zero:
+    tag_fixnum rv, zero
+    ev_rets
+ev_add_unary:
+    pop dstk, rst
+    arg1, rst, zero
+    call car
+    ex, rv, zero
+    call eval
+    arg1, rv, zero
+    bnfix arg1, ev_numerr
+    sub na, arg1, fixtag
+    blt na, fsign, ev_add_unary_done
+    sub na, na, fixtag
+ev_add_unary_done:
+    tag_fixnum rv, na
+    ev_rets
+ev_add_binary:
+    pop dstk, rst
     call eval2
     call untag2
     bz numok, ev_numerr
     add nr, na, nb
     tag_fixnum rv, nr
+    ev_rets
+ev_add_loop:
+    pop dstk, elst
+    bz elst, ev_add_done
+    push dstk, elst
+    arg1, elst, zero
+    call car
+    ex, rv, zero
+    call eval
+    arg1, rv, zero
+    bnfix arg1, ev_numerr
+    sub nb, arg1, fixtag
+    blt nb, fsign, ev_add_mag
+    sub nb, nb, fixtag
+ev_add_mag:
+    add nr, na, nb
+    na, nr, zero
+    pop dstk, elst
+    arg1, elst, zero
+    call cdr
+    push dstk, rv
+    jmp ev_add_loop
+ev_add_done:
+    tag_fixnum rv, na
     ev_rets
 ev_sub:
     call eval2
@@ -53,7 +107,37 @@ ev_sub:
     sub nr, na, nb
     tag_fixnum rv, nr
     ev_rets
+; ev_mul: () => 1, (x) => x, (x y) => eval2, (x y z ...) => left fold
 ev_mul:
+    bz rst, ev_mul_one
+    push dstk, rst
+    arg1, rst, zero
+    call cdr
+    bz rv, ev_mul_unary
+    arg1, rv, zero
+    call cdr
+    bz rv, ev_mul_binary
+    na, one, zero
+    jmp ev_mul_loop
+ev_mul_one:
+    tag_fixnum rv, one
+    ev_rets
+ev_mul_unary:
+    pop dstk, rst
+    arg1, rst, zero
+    call car
+    ex, rv, zero
+    call eval
+    arg1, rv, zero
+    bnfix arg1, ev_numerr
+    sub na, arg1, fixtag
+    blt na, fsign, ev_mul_unary_done
+    sub na, na, fixtag
+ev_mul_unary_done:
+    tag_fixnum rv, na
+    ev_rets
+ev_mul_binary:
+    pop dstk, rst
     call eval2
     call untag2
     bz numok, ev_numerr
@@ -78,6 +162,51 @@ ev_mul_go:
 ev_mul_store:
     tag_fixnum rv, nr
     ev_rets
+ev_mul_loop:
+    pop dstk, elst
+    bz elst, ev_mul_done
+    push dstk, elst
+    arg1, elst, zero
+    call car
+    ex, rv, zero
+    call eval
+    arg1, rv, zero
+    call ev_mul_abs_arg
+    mul nr, na, nb
+    beq msa, msb, ev_mul_acc
+    neg nr, nr
+ev_mul_acc:
+    na, nr, zero
+    pop dstk, elst
+    arg1, elst, zero
+    call cdr
+    push dstk, rv
+    jmp ev_mul_loop
+ev_mul_done:
+    tag_fixnum rv, na
+    ev_rets
+ev_mul_abs_arg:
+    bnfix arg1, ev_numerr
+    sub nb, arg1, fixtag
+    blt nb, fsign, ev_mul_arg_done
+    sub nb, nb, fixtag
+ev_mul_arg_done:
+    msa, zero, zero
+    blt nb, sign_bias, ev_mul_arg_ret
+    msa, one, zero
+ev_mul_arg_ret:
+    msb, zero, zero
+    blt na, sign_bias, ev_mul_arg_mag
+    msb, one, zero
+ev_mul_arg_mag:
+    abs nb, nb
+    abs na, na
+    ble na, nb, ev_mul_arg_go
+    mov nr, na
+    mov na, nb
+    mov nb, nr
+ev_mul_arg_go:
+    retl
 ev_div:
     call eval2
     call untag2

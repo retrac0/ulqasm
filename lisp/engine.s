@@ -15,8 +15,7 @@ ev_no_estk:
     bcons ex, ev_cons
     bfixc ex, ev_self
     ask, ex, zero
-    asl, cenv, zero
-    call assoc
+    call lookup
     bnz found, ev_done
     set pptr, [str_err_unbound]
     jmp raise

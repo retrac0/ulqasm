@@ -1207,11 +1207,11 @@ lispTypedTests =
         Left e -> assertFailure (T.unpack (formatAsmError e))
         Right ar ->
           let n = length (arWords ar)
-          in if n < 0x5000
+          in if n < 0x8000
                then return ()
                else assertFailure $
                  "lisp image is " ++ show n ++ " words; it must stay below "
-                 ++ "SYMLIST (0x5000) or it collides with the runtime symbol "
+                 ++ "SYMLIST (0x8000) or it collides with the runtime symbol "
                  ++ "table. Raise SYMLIST/SYMARENA and the semispaces, or shrink "
                  ++ "the code."
   , testCase "typed: getc reads stdin byte as fixnum" $

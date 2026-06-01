@@ -8,6 +8,7 @@ apply:
 ap_fn:
     arg1, fn, zero
     call car
+    beq rv, sym_cont, ap_cont
     bne rv, sym_lambda, ap_err
     arg1, fn, zero
     call cadddr
@@ -37,6 +38,13 @@ ap_go:
     cenv, rv, zero
     call eval
     pop dstk, cenv
+    rets
+ap_cont:
+    arg1, argl, zero
+    call car
+    shift_rv, rv, zero
+    k_invoked, one, zero
+    rv, shift_rv, zero
     rets
 ap_arity:
     set pptr, [str_err_arity]

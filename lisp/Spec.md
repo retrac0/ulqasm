@@ -162,7 +162,7 @@ The suite prints `(ok name)` / `(fail …)` lines and ends with `0` on success.
 | Area | Status | Notes |
 |------|--------|-------|
 | 4.1 Primitives | **partial** | quote, if, lambda, apply; no strings/vectors |
-| 4.2 Derived | **partial** | let/let*/letrec, set!, begin, cond, and/or, case; no do, guard, macros |
+| 4.2 Derived | **partial** | let/let*/letrec, set!, begin, cond, and/or, case; `fluid-let`, `guard`/`signal`; no do, macros |
 | 5 Definitions | **partial** | define + internal define in bodies |
 | 6.1 Equivalence | **partial** | eq/eqv/equal? (prelude); `#f`/`'()` divergence |
 | 6.2 Numbers | **partial** | Fixnums only; binary arithmetic |

@@ -157,4 +157,20 @@
 
 (test-end 'sec-io-errors)
 
+(test-begin 'sec-control)
+
+(assert 'fluid-let-simple (fluid-let ((x 10)) (+ x 1)) 11)
+(assert 'fluid-let-in-add (+ (fluid-let ((x 10)) x) 1) 11)
+(assert 'fluid-let-shadow
+  (let ((x 1))
+    (fluid-let ((x 10)) x))
+  10)
+(assert 'guard-ok (guard (e (else 99)) (+ 2 3)) 5)
+(assert 'guard-signal (guard (e (else 99)) (signal 42)) 99)
+(assert 'reset-shift
+  (reset (+ 1 (shift (lambda (k) (k 5)))))
+  6)
+
+(test-end 'sec-control)
+
 0

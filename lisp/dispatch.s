@@ -17,6 +17,10 @@
     DEF_OP sym_lambda, ev_lambda
     DEF_OP sym_define, ev_define
     DEF_OP sym_guard,  ev_guardf
+    DEF_OP sym_fluid,  ev_fluidf
+    DEF_OP sym_signal, ev_signalf
+    DEF_OP sym_reset,  ev_resetf
+    DEF_OP sym_shift,  ev_shiftf
     ; --- list primitives ---
     DEF_OP sym_car,    ev_car
     DEF_OP sym_cdr,    ev_cdr

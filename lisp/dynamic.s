@@ -1,0 +1,109 @@
+; lisp/dynamic.s -- dynamic environment (fluid-let) and lookup.
+
+lookup:
+    enter
+    dfl, denv, zero
+lk_dyn:
+    bz dfl, lk_lex
+    arg1, dfl, zero
+    call car
+    asl, rv, zero
+    call alist_find
+    bnz found, lk_hit
+    arg1, dfl, zero
+    call cdr
+    dfl, rv, zero
+    jmp lk_dyn
+lk_lex:
+    asl, cenv, zero
+    call alist_find
+    bnz found, lk_hit
+    found, zero, zero
+    rv, zero, zero
+    rets
+lk_hit:
+    arg1, aspair, zero
+    call cdr
+    rets
+
+set_binding_lookup:
+    enter
+    pop dstk, arg2
+    call lookup
+    bnz found, sbl_dyn
+    asl, genv, zero
+    call alist_set
+    bnz found, sbl_ok
+    found, zero, zero
+    rets
+sbl_dyn:
+    call alist_set
+    bnz found, sbl_ok
+    asl, genv, zero
+    call alist_set
+sbl_ok:
+    rv, arg2, zero
+    rets
+
+dyn_push_frame:
+    enter
+    push dstk, denv
+    pks, zero, zero
+    pvs, zero, zero
+    call dpf_loop
+    pbase, zero, zero
+    call pairlis
+    arg1, rv, zero
+    arg2, denv, zero
+    call cons
+    denv, rv, zero
+    rets
+dpf_loop:
+    enter
+    bz elst, dpf_done
+    arg1, elst, zero
+    call car
+    push dstk, rv
+    arg1, elst, zero
+    call cdr
+    elst, rv, zero
+    pop dstk, arg1
+    call car
+    push dstk, rv
+    call cadr
+    ex, rv, zero
+    call eval
+    pop dstk, arg1
+    push dstk, rv
+    arg2, pks, zero
+    call cons
+    pks, rv, zero
+    pop dstk, arg1
+    arg2, pvs, zero
+    call cons
+    pvs, rv, zero
+    call dpf_loop
+dpf_done:
+    rets
+
+dyn_pop_frame:
+    pop dstk, denv
+    retl
+
+; (fluid-let ((var init) ...) body ...)
+ev_fluidf:
+    push dstk, cenv
+    arg1, rst, zero
+    call cdr
+    push dstk, rv
+    arg1, rst, zero
+    call car
+    elst, rv, zero
+    call dyn_push_frame
+    pop dstk, dfl
+    pop dstk, elst
+    push dstk, dfl
+    call evbegin
+    call dyn_pop_frame
+    pop dstk, cenv
+    ev_rets

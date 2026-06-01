@@ -6,6 +6,9 @@ main:
     add heap_end, fromspace, semisize   ; arm the allocator before any cons
     call init_syms
     estk_sp, zero, zero
+    denv, zero, zero
+    gstk, zero, zero
+    dlim, zero, zero
 repl_loop:
     call nextns                    ; skip whitespace/blank lines, refilling input
     bnz deof, repl_quit            ; no more input
@@ -60,6 +63,18 @@ raise:
 %ifeq LISP_DEBUG 1
     call debug_raise_ctx
 %endif
+    bz gstk, raise_plain
+raise_guard:
+    call dispatch_signal
+    pox, rv, zero
+    call print_obj
+    set pchr, ['\n']
+    call putc
+    estk_sp, zero, zero
+    mov dstk, dstk_top
+    mov rstk, rstk_top
+    jmp repl_loop
+raise_plain:
     estk_sp, zero, zero
     mov dstk, dstk_top
     mov rstk, rstk_top

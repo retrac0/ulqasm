@@ -69,8 +69,8 @@
 ;   0x00000..0x0003F  core.s runtime cells
 ;   0x00040..0x001FF  interpreter cells (incl. the GC root block) + name buffer
 ;   0x00200..         interpreter code, then library subs
-;   0x03000..         SYMLIST  (array of interned symbol addresses)
-;   0x04000..         SYMARENA (byte-per-word storage for symbol names)
+;   0x08000..         SYMLIST  (array of interned symbol addresses)
+;   0x09000..         SYMARENA (byte-per-word storage for symbol names)
 ;   0x40000..0x5FFFF  dstk (data stack, grows down from 0x5FFFF) -- a GC root
 ;   0x60000..0x7FFFF  rstk (return stack, grows down from 0x7FFFF) -- return
 ;                     addresses only, so the collector never scans it
@@ -156,8 +156,8 @@
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
-%define SYMLIST    0x5000
-%define SYMARENA   0x6000
+%define SYMLIST    0x8000
+%define SYMARENA   0x9000
 %define SEMISPACE0 0x80000
 %define SEMISPACE1 0xC0000
 %define SEMISIZE   0x40000
@@ -176,11 +176,8 @@
 
 %include "../lib/subs.s"
 
-; Eval-stack storage (1024 words). Placed below SYMLIST.
-.org 0x4800
+; Eval-stack (1024 words) after all code; image must stay below SYMLIST (0x8000).
 estk_storage: .fill 1024, 0
 
 ; --- Layout guard ----------------------------------------------------------
-; The assembled image (interpreter + library) is emitted upward from 0x200 and
-; must stay below SYMLIST (0x5000), or it collides with the runtime symbol
-; table the interpreter writes there.
+; See test/Main.hs "layout guard" (arWords < SYMLIST).
