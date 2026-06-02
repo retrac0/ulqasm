@@ -71,13 +71,6 @@ do_eq:
     beq arg1, arg2, do_true
     jmp do_false
 
-; do_atom: rv = #t if arg1 is an atom (not a cons), else #f.
-do_atom:
-    bcons arg1, at_no
-    jmp do_true
-at_no:
-    jmp do_false
-
 ; do_pair: rv = #t if arg1 is a cons, else #f.
 do_pair:
     bcons arg1, do_true

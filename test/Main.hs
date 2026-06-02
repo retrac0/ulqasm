@@ -2,14 +2,16 @@
 module Main (main) where
 
 import Control.Monad (forM_)
-import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
+import Data.List (isPrefixOf, isSuffixOf, sort)
 import qualified Data.ByteString as BS
 import qualified Data.IntMap.Strict as IM
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Word (Word8)
+import System.Directory (listDirectory)
 import System.Environment (lookupEnv)
+import System.FilePath ((</>))
 import System.IO (hClose)
 import System.IO.Temp (withSystemTempFile)
 import System.Process (readProcessWithExitCode)
@@ -131,13 +133,16 @@ assertDemoLispFile maxCycles script expectedOutput = do
   src <- readFile script
   assertDemoIO "lisp/lisp.s" maxCycles src expectedOutput
 
--- | Run tests.lisp and require fail-count == 0 with no (fail ...) lines.
+-- | Load the harness, the prelude, and every lisp/tests/*.lisp suite (in sorted
+-- order, so zz_results.lisp runs last), then require the final line "0" (the
+-- failure count) with no (fail ...) lines.
 assertLispTestSuite :: FilePath -> Int -> Assertion
-assertLispTestSuite script maxCycles = do
+assertLispTestSuite dir maxCycles = do
   harness <- readFile "lisp/harness.lisp"
   prelude <- readFile "lisp/prelude.lisp"
-  tests   <- readFile script
-  let src = harness ++ prelude ++ tests
+  names   <- sort . filter (".lisp" `isSuffixOf`) <$> listDirectory dir
+  suites  <- mapM (\n -> readFile (dir </> n)) names
+  let src = concat (harness : prelude : suites)
   r <- assembleFile oisc32Target "lisp/lisp.s" ["demos"] M.empty
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))
@@ -149,11 +154,11 @@ assertLispTestSuite script maxCycles = do
         SimOK { srOutput = out } -> do
           let ls = lines out
           if null ls
-            then assertFailure "tests.lisp produced no output"
+            then assertFailure "test suites produced no output"
             else last ls @?= "0"
           let failLines = filter ("(fail " `isPrefixOf`) ls
           assertBool
-            ("failures in tests.lisp output:\n" ++ out)
+            ("failures in test-suite output:\n" ++ out)
             (null failLines)
   where
     assertBool msg False = assertFailure msg
@@ -1159,9 +1164,9 @@ lispTypedTests =
       assertDemoIO "lisp/lisp.s" 5000000
         "(= 5 5)\n(= 5 6)\n(< 2 5)\n(< 5 2)\n(< -3 2)\n(< 2 -3)\n(< -5 -2)\n"
         "#t\nnil\n#t\nnil\n#t\nnil\n#t\n"
-  , testCase "typed: eq and atom work on fixnums" $
+  , testCase "typed: eq? and pair? work on fixnums" $
       assertDemoIO "lisp/lisp.s" 5000000
-        "(eq 3 3)\n(eq 3 4)\n(atom 5)\n(atom '(a))\n" "#t\nnil\n#t\nnil\n"
+        "(eq? 3 3)\n(eq? 3 4)\n(pair? 5)\n(pair? '(a))\n" "#t\nnil\nnil\n#t\n"
   , testCase "typed: numbers mix with symbolic lists" $
       assertDemoIO "lisp/lisp.s" 5000000
         "(cons 1 (cons 'a nil))\n(car '(7 8 9))\n(cdr '(7 8 9))\n"
@@ -1246,8 +1251,15 @@ lispTypedTests =
           ++ " (else (cons n (build (- n 1)))))))\n"
           ++ "(len (build 100))\n(len (build 100))\n(len (build 100))\n(build 5)\n")
         "len\nbuild\n100\n100\n100\n(5 4 3 2 1)\n"
-  , testCase "typed: tests.lisp self-checking suite passes" $
-      assertLispTestSuite "lisp/tests.lisp" 100000000
+  , testCase "typed: modular tests/*.lisp self-checking suites pass" $
+      assertLispTestSuite "lisp/tests" 100000000
+  , testCase "typed: 1,000,000-iteration tail loop runs in bounded stack" $
+      -- Proper tail calls: this would exhaust the control stack under the old
+      -- recursive evaluator; it now completes because tail positions reuse the
+      -- current eval frame.
+      assertDemoIO "lisp/lisp.s" 600000000
+        "(define (count n) (if (= n 0) 'done (count (- n 1))))\n(count 1000000)\n"
+        "count\ndone\n"
   , testCase "typed: meta_eval.lisp metacircular demo" $
       assertDemoLispFile 100000000 "lisp/meta_eval.lisp"
         ( unlines

@@ -18,7 +18,10 @@ lk_lex:
     asl, cenv, zero
     call alist_find
     bnz found, lk_hit
-    found, zero, zero
+    asl, genv, zero                ; free variable: fall through to the globals,
+    call alist_find                ; so forward / mutually-recursive top-level
+    bnz found, lk_hit              ; defines resolve (a closure captures a genv
+    found, zero, zero              ; snapshot, which may predate the callee)
     rv, zero, zero
     rets
 lk_hit:
@@ -91,6 +94,8 @@ dyn_pop_frame:
     retl
 
 ; (fluid-let ((var init) ...) body ...)
+; Dynamic-extent form: the body is evaluated non-tail (via evbegin) so denv can
+; be restored afterward. A tail call through the body costs this one frame.
 ev_fluidf:
     push dstk, cenv
     arg1, rst, zero

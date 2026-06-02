@@ -29,7 +29,6 @@ roots_end_c:  .word roots_end     ; address just past the last root cell
 ; interned special-form / operator / constant symbols (filled by init_syms).
 ; These hold symbols (immediates), so the collector need not scan them.
 sym_quote:    .word 0
-sym_atom:     .word 0
 sym_eq:       .word 0
 sym_eqvq:     .word 0
 sym_car:      .word 0
@@ -73,7 +72,7 @@ sym_eval:     .word 0
 sym_import:   .word 0
 sym_guard:    .word 0
 sym_fluid:    .word 0
-sym_signal:   .word 0
+sym_raise:    .word 0
 sym_reset:    .word 0
 sym_shift:    .word 0
 sym_cont:     .word 0
@@ -88,6 +87,9 @@ sym_integerq: .word 0
 sym_exactintegerq:.word 0
 sym_quotient: .word 0
 sym_modulo:   .word 0
+sym_when:     .word 0
+sym_unless:   .word 0
+sym_arrow:    .word 0
 %ifeq LISP_DEBUG 1
 sym_trace_on: .word 0
 sym_trace_off:.word 0
@@ -130,7 +132,8 @@ aspair: .word 0                   ; assoc: matched pair
 ex:     .word 0                   ; expression under evaluation
 evbeg_rv: .word 0                   ; evbegin: last evaluated result
 case_key: .word 0                   ; case: key being dispatched
-case_mode: .word 0                  ; nonzero => evcond uses case_key + eca_datums
+case_mode: .word 0                  ; nonzero => cond_find matches case_key + eca_datums
+cond_tv:  .word 0                   ; cond: value of a matched test (bodyless clause)
 roots_end:
 
 ; apply scratch (non-GC-root)
@@ -172,6 +175,7 @@ pox:    .word 0
 pocur:  .word 0
 pod:    .word 0
 pfv:    .word 0                   ; fixnum value being printed
+print_left: .word 0               ; remaining print_obj object budget (raw counter)
 
 ; intern / streq locals
 iidx:     .word 0

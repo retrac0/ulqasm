@@ -3,7 +3,7 @@
 # Targets:
 #   make            assemble lisp.s into build/lisp.bin
 #   make run        assemble and start the REPL in the simulator
-#   make test       run the self-checking tests.lisp suite
+#   make test       run the self-checking tests/*.lisp suites
 #   make meta-eval  run the metacircular evaluator demo
 #   make mandelbrot  render the Mandelbrot ASCII demo
 #   make hanoi       print Tower of Hanoi moves (5 disks)
@@ -24,6 +24,9 @@ BUILD   := build
 # the shared runtime library in ../lib.
 MODULES := $(wildcard *.s)
 LIB_ALL := $(wildcard ../lib/*.s)
+SUITES  := $(wildcard tests/*.lisp)
+# Builtin-only smoke subset (no prelude): primitives, control flow, tail calls.
+CORE_SUITES := harness.lisp tests/core.lisp tests/control.lisp tests/tail.lisp tests/zz_results.lisp
 
 .PHONY: all run mandelbrot hanoi prng test test-core meta-eval debug edge-cases safe clean help
 
@@ -55,13 +58,14 @@ hanoi: $(BUILD)/lisp.bin
 prng: $(BUILD)/lisp.bin
 	cat prng.lisp | $(SIM) $(BUILD)/lisp.bin
 
-# Self-checking Lisp test suite (harness + prelude + tests; last line must be 0).
-test: $(BUILD)/lisp.bin
+# Self-checking suite: harness + prelude + every tests/*.lisp (last line is the
+# failure count, which must be 0).
+test: $(BUILD)/lisp.bin $(SUITES) harness.lisp prelude.lisp
 	sh run-tests.sh $(BUILD)/lisp.bin
 
-# Core builtins only (no prelude) -- smoke check for bare REPL.
+# Core builtins only (no prelude) -- smoke check for the bare REPL.
 test-core: $(BUILD)/lisp.bin
-	cat harness.lisp tests.lisp | $(SIM) $(BUILD)/lisp.bin
+	cat $(CORE_SUITES) | $(SIM) $(BUILD)/lisp.bin
 
 # Metacircular evaluator demo (meval written in Lisp).
 meta-eval: $(BUILD)/lisp.bin

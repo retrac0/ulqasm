@@ -152,6 +152,11 @@
 %define ESTK_MAX 1024
 %define LINEBUF_SIZE 256
 %define LINEBUF_LIMIT 255
+; Upper bound on the number of objects `print_obj` will emit for one datum.
+; Cyclic (e.g. a set-cdr! self-loop, or a closure that captures its global
+; environment) or pathologically large structures terminate with a trailing
+; "..." rather than looping forever / overflowing the print recursion.
+%define PRINT_BUDGET 8192
 
 %include "../lib/core.s"
 %include "../lib/stack.s"

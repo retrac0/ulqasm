@@ -117,8 +117,7 @@ ev_def_fn:
     ex, rv, zero
     pbase, cenv, zero
     call closure_build
-    push dstk, rv
-    call set_binding
-    pop dstk, rv
+    push dstk, rv                   ; spill the closure across set_binding's GC
+    call set_binding                ; consumes the spilled value (pops dstk -> arg2)
     rv, ask, zero
     ev_rets

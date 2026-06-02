@@ -1,6 +1,5 @@
 ; lisp/primops.s -- evaluate-then-call primitives (do_* and list ops).
 
-EVAL_UNARY1 ev_atom,  do_atom
 EVAL_UNARY1 ev_pair,  do_pair
 EVAL_UNARY1 ev_null,  do_null
 EVAL_UNARY1 ev_not,   do_not

@@ -51,18 +51,26 @@ pes_done:
 
 ; raise: report a runtime error and abandon the current evaluation. Prints the
 ; message at `pptr` (e.g. str_err_num), then unwinds straight back to the REPL
-; top instead of letting a half-finished computation return junk. Both stacks
-; are reset to empty: this discards the abandoned return frames AND clears any
-; live values still parked on the data stack -- important because the data
-; stack is a GC root, so leaving them would keep garbage reachable. The global
+; top instead of letting a half-finished computation return junk. The global
 ; environment, symbol table, and reader position are untouched, so the session
 ; continues with the next form. Does not return (entered via `jmp`).
+;
+; Both stacks are reset to empty BEFORE the error reporter runs. raise is a
+; non-local unwind, so the abandoned computation's data-stack roots are dropped
+; here regardless (clearing them also keeps no garbage reachable for the GC).
+; Reclaiming up front is what makes `raise` safe when a STACK OVERFLOW is exactly
+; what brought us here: otherwise puts / print_expr_stack would `enter` onto the
+; already-full stack, re-trigger stack_overflow, jmp back to raise, and loop
+; forever. The backtrace stack (estk) is kept until after it is printed.
 raise:
+    mov dstk, dstk_top
+    mov rstk, rstk_top
     call puts
     call print_expr_stack
 %ifeq LISP_DEBUG 1
     call debug_raise_ctx
 %endif
+    estk_sp, zero, zero
     bz gstk, raise_plain
 raise_guard:
     call dispatch_signal
@@ -70,12 +78,8 @@ raise_guard:
     call print_obj
     set pchr, ['\n']
     call putc
-    estk_sp, zero, zero
     mov dstk, dstk_top
     mov rstk, rstk_top
     jmp repl_loop
 raise_plain:
-    estk_sp, zero, zero
-    mov dstk, dstk_top
-    mov rstk, rstk_top
     jmp repl_loop

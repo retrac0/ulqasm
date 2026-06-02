@@ -1,4 +1,4 @@
-; lisp/guard.s -- guard and signal.
+; lisp/guard.s -- guard and raise.
 ; Frame: (var . (clauses . snap)), snap = (estk . (dlim . (denv . cenv)))
 
 ; Mark active handler (gask/gcls); full frame stack deferred.
@@ -39,6 +39,10 @@ eg_eval:
 
 dispatch_signal:
     bz gstk, ds_uncaught
+    call guard_pop                 ; disarm BEFORE running the handler, so an
+                                   ; error raised inside the handler propagates
+                                   ; outward (or to top level) instead of
+                                   ; re-entering this same handler forever.
     ask, gask, zero
     arg1, ask, zero
     arg2, exn, zero
@@ -53,7 +57,6 @@ dispatch_signal:
     call cadr
     ex, rv, zero
     call eval
-    call guard_pop
     rets
 ds_uncaught:
     set pptr, [str_err_guard]
@@ -64,7 +67,7 @@ ds_uncaught:
     mov rstk, rstk_top
     jmp repl_loop
 
-ev_signalf:
+ev_raisef:
     arg1, rst, zero
     call car
     ex, rv, zero

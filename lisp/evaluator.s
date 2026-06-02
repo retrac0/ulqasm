@@ -1,18 +1,21 @@
 ; lisp/evaluator.s -- evaluator (assemble via lisp.s only).
 ;
 ; Module map (in include order):
-;   macros.s    ev_rets, DEF_OP, EVAL_UNARY1, EV_CDR_FORMS
+;   macros.s    ev_rets (-> eval_return), DEF_OP, EVAL_UNARY1
 ;   env.s       assoc, pairlis, let binding helpers
 ;   num.s       eval2, untag2, fixnum ops
 ;   primops.s   unary/binary primitives (evaluate-then-call)
-;   seq.s       quote, if, begin
-;   cond.s      cond, case, evcond
+;   seq.s       quote, if, begin, when, unless, eval_body, evbegin
+;   cond.s      cond (incl. =>), case, cond_find
 ;   logic.s     and, or
-;   bind.s      let*, set!, list, guard
+;   bind.s      let, let*, letrec, named let, set!, list
+;   dynamic.s   fluid-let, lookup
+;   guard.s     guard, raise
+;   contin.s    reset, shift (delimited continuations)
 ;   define.s    define, lambda, closures
-;   apply.s     apply
+;   apply.s     apply, tail_apply
 ;   io.s        putc, getc, write, eval
-;   engine.s    eval, ev_cons (+ dispatch.s), evlis
+;   engine.s    eval loop, ev_cons (+ dispatch.s), evlis, tail apply path
 ;
 ; Adding a builtin: symbols.s + data.s + strings.s, dispatch.s, handler module.
 

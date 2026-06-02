@@ -7,6 +7,8 @@
     DEF_OP sym_if,     ev_if
     DEF_OP sym_begin,  ev_beginf
     DEF_OP sym_cond,   ev_condf
+    DEF_OP sym_when,   ev_whenf
+    DEF_OP sym_unless, ev_unlessf
     DEF_OP sym_and,    ev_andf
     DEF_OP sym_or,     ev_orf
     DEF_OP sym_case,   ev_casef
@@ -18,7 +20,7 @@
     DEF_OP sym_define, ev_define
     DEF_OP sym_guard,  ev_guardf
     DEF_OP sym_fluid,  ev_fluidf
-    DEF_OP sym_signal, ev_signalf
+    DEF_OP sym_raise,  ev_raisef
     DEF_OP sym_reset,  ev_resetf
     DEF_OP sym_shift,  ev_shiftf
     ; --- list primitives ---
@@ -27,7 +29,6 @@
     DEF_OP sym_cons,   ev_consf
     DEF_OP sym_list,   ev_listf
     DEF_OP sym_setcdrbang, ev_setcdrbangf
-    DEF_OP sym_atom,   ev_atom
     DEF_OP sym_pairq,  ev_pair
     DEF_OP sym_nullq,  ev_null
     DEF_OP sym_listq,  ev_listq

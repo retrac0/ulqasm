@@ -27,13 +27,34 @@ pu_zero:
 pu_done:
     rets
 
-; print_obj: write a readable representation of object `pox` to the UART.
+; print_obj: write a readable representation of object `pox` to the UART. This
+; is the public entry: it arms a fresh output budget (PRINT_BUDGET objects) and
+; defers to the recursive worker `print_rec`. The budget guarantees termination
+; on cyclic structures (a self-referential cons, or a closure that captures its
+; own global environment) and on pathologically large data: the excess is
+; elided with a trailing "...".
 print_obj:
     enter
+    set print_left, [PRINT_BUDGET]
+    call print_rec
+    rets
+
+; print_rec: the recursive worker. Each object printed spends one unit of the
+; shared `print_left` budget; when it is exhausted we emit "..." and stop
+; descending. po_loop also re-checks the budget so a long (or cyclic) spine is
+; truncated rather than walked forever.
+print_rec:
+    enter
+    ble print_left, zero, po_trunc
+    dec print_left
     bz pox, po_nil
     bcons pox, po_cons
     bfixc pox, po_fix              ; fixnum
     pptr, pox, zero                ; symbol: name address is the symbol
+    call puts
+    rets
+po_trunc:
+    set pptr, [s_ellipsis]
     call puts
     rets
 po_fix:
@@ -59,7 +80,7 @@ po_loop:
     call car
     push dstk, pocur
     pox, rv, zero
-    call print_obj
+    call print_rec
     pop dstk, pocur
     arg1, pocur, zero
     call cdr
@@ -73,13 +94,19 @@ po_loop:
     set pchr, [' ']
     call putc
     pox, pod, zero
-    call print_obj
+    call print_rec
     jmp po_close
 po_more:
+    ble print_left, zero, po_elide ; budget gone: stop walking the spine
     set pchr, [' ']
     call putc
     pocur, pod, zero
     jmp po_loop
+po_elide:
+    set pchr, [' ']
+    call putc
+    set pptr, [s_ellipsis]
+    call puts
 po_close:
     set pchr, [')']
     call putc

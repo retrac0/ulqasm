@@ -21,12 +21,12 @@
 
 (define memq (lambda (x l)
   (cond ((null? l) nil)
-        ((eq x (car l)) l)
+        ((eq? x (car l)) l)
         (else (memq x (cdr l))))))
 
 (define assq (lambda (x al)
   (cond ((null? al) nil)
-        ((eq x (car (car al))) (car al))
+        ((eq? x (car (car al))) (car al))
         (else (assq x (cdr al))))))
 
 (define member (lambda (x l)
@@ -68,10 +68,10 @@
 (define even? (lambda (n) (= (mod n 2) 0)))
 
 (define boolean? (lambda (x)
-  (cond ((eq x #t) #t)
-        ((eq x #f) #t)
+  (cond ((eq? x #t) #t)
+        ((eq? x #f) #t)
         (else nil))))
-(define symbol? (lambda (x) (and (atom x) (not (number? x)) (not (null? x))
+(define symbol? (lambda (x) (and (not (pair? x)) (not (number? x)) (not (null? x))
                                  (not (boolean? x)))))
 
 (define map (lambda (f l)

@@ -28,7 +28,6 @@
 init_syms:
     enter
     intern_sym sym_quote,  s_quote
-    intern_sym sym_atom,   s_atom
     intern_sym sym_eq,     s_eq
     intern_sym sym_eqvq,   s_eqvq
     intern_sym sym_car,    s_car
@@ -72,7 +71,7 @@ init_syms:
     intern_sym sym_import, s_import
     intern_sym sym_guard,  s_guard
     intern_sym sym_fluid,  s_fluid
-    intern_sym sym_signal, s_signal
+    intern_sym sym_raise,  s_raise
     intern_sym sym_reset,  s_reset
     intern_sym sym_shift,  s_shift
     intern_sym sym_cont,   s_cont
@@ -87,6 +86,9 @@ init_syms:
     intern_sym sym_exactintegerq,s_exactintegerq
     intern_sym sym_quotient,s_quotient
     intern_sym sym_modulo, s_modulo
+    intern_sym sym_when,   s_when
+    intern_sym sym_unless, s_unless
+    intern_sym sym_arrow,  s_arrow
     usr_sym_min, sym_free, zero
     bind_sym sym_tf, sym_tf
     bind_sym sym_ff, zero

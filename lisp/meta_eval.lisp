@@ -4,14 +4,14 @@
 
 (define assoc (lambda (key alist)
   (cond ((null? alist) nil)
-        ((eq (car (car alist)) key) (car alist))
+        ((eq? (car (car alist)) key) (car alist))
         (else (assoc key (cdr alist))))))
 
 (define meval (lambda (exp env)
   (cond ((pair? exp)
-         (cond ((eq (car exp) (quote quote))
+         (cond ((eq? (car exp) (quote quote))
                 (car (cdr exp)))
-               ((eq (car exp) (quote lambda))
+               ((eq? (car exp) (quote lambda))
                 exp)
                (else exp)))
         (else (cond ((assoc exp env)
