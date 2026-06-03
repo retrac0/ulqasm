@@ -64,7 +64,9 @@ ev_named_let:
     call set_cdr                   ; pair := (loop . closure) -> loop sees itself
     drop dstk                      ; drop pair
     pop dstk, elst                 ; bindings
-    call nl_inits                  ; argl = evaluated inits (in enclosing cenv)
+    push dstk, fn                  ; spill the loop closure across the init evals:
+    call nl_inits                  ; a user-call init runs the evaluator, which
+    pop dstk, fn                   ; clobbers fn (and could otherwise collect it)
     argl, rv, zero
     jmp tail_apply                 ; TAIL
 
@@ -98,7 +100,9 @@ nl_inits:
     arg1, rv, zero
     call cadr                      ; init expr
     ex, rv, zero
-    call eval
+    push dstk, elst                ; preserve the cursor: a user-call init reuses
+    call eval                      ; elst as evaluator scratch
+    pop dstk, elst
     push dstk, rv
     arg1, elst, zero
     call cdr

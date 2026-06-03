@@ -72,16 +72,22 @@ dpf_loop:
     elst, rv, zero
     pop dstk, arg1
     call car
-    push dstk, rv
+    push dstk, rv                   ; name
     call cadr
     ex, rv, zero
+    push dstk, elst                 ; spill loop-carried roots across eval: a
+    push dstk, pks                  ; user-call init runs the evaluator, which
+    push dstk, pvs                  ; reuses elst/pks/pvs as its own scratch
     call eval
-    pop dstk, arg1
-    push dstk, rv
+    pop dstk, pvs
+    pop dstk, pks
+    pop dstk, elst
+    pop dstk, arg1                  ; name
+    push dstk, rv                   ; value
     arg2, pks, zero
     call cons
     pks, rv, zero
-    pop dstk, arg1
+    pop dstk, arg1                  ; value
     arg2, pvs, zero
     call cons
     pvs, rv, zero

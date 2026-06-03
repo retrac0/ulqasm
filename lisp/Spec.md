@@ -206,7 +206,7 @@ proper-tail-call regression suite.
 | 4.1 Primitives | **partial** | quote, if, lambda, apply; no strings/vectors |
 | 4.2 Derived | **partial** | let/let*/letrec, named let, set!, begin, cond (incl. `=>`), case, and/or, when, unless; `fluid-let`, `guard`/`raise`; no `do`, no `quasiquote`, no macros |
 | 4.3 Macros | **omitted** | no `define-syntax` |
-| 5 Definitions | **partial** | top-level define; internal define is limited (see below) |
+| 5 Definitions | **partial** | top-level define; internal define (`letrec*` semantics) at the head of a body |
 | 6.1 Equivalence | **partial** | eq?/eqv?/equal? (equal? in prelude) |
 | 6.2 Numbers | **partial** | fixnums only; 30-bit wrap |
 | 6.3 Booleans | **partial** | not, boolean? |
@@ -230,8 +230,15 @@ proper-tail-call regression suite.
 `do`, `quasiquote`/`unquote`, `define-syntax` (macros), `parameterize`/
 `make-parameter`, *distinct* string/character/vector types (only the `#\c`/`"…"`
 reader sugar over fixnums exists), and a REPL-loaded prelude.
-**Internal `define`** parses but a binding does not reliably persist to later
-body forms; use `letrec` / named `let` for local recursion.
+
+**Internal `define`** is supported with `letrec*` semantics: a `define` in a
+lambda / `let` body binds a name visible to the rest of that body (and, since the
+name is pre-bound before its value is evaluated, to its own value — so local
+recursive and mutually-recursive procedures work). The binding is spliced into
+the current lexical environment in place, so it does not leak out of the body. A
+`define` at the head of a body whose value calls a procedure is fine; defining
+the same name as an enclosing parameter does not shadow it (the parameter is
+already at the head of the frame).
 
 ## Errors
 

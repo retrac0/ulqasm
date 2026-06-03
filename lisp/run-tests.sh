@@ -10,7 +10,7 @@
 # bugs once hid this way.) Pinning the pass count turns such a masked regression
 # into a hard failure. Bump EXPECTED_PASS when you add or remove assertions.
 set -e
-EXPECTED_PASS=143
+EXPECTED_PASS=161
 DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 SIM=${SIM:-$DIR/../sim/sim}
 BIN=${1:-$DIR/build/lisp.bin}

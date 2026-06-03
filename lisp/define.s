@@ -51,48 +51,56 @@ ev_lambda:
     call closure_build
     ev_rets
 
+; (define name value-expr).  Top-level bindings land in genv; a define inside a
+; body is spliced into the current lexical environment (see ev_def_prebind).
+; We PREBIND the name (to nil) BEFORE evaluating the value, so a self-referential
+; value -- e.g. a local recursive lambda -- can resolve its own name: internal
+; define then behaves like a one-binding letrec*. set_binding writes the computed
+; value into that pre-made pair.
 ev_define:
     arg1, rst, zero
     call car
-    bcons rv, ev_def_fn
-    ask, rv, zero
-    beq cenv, genv, ev_def_top
-    arg1, rst, zero
-    call cadr
-    ex, rv, zero
-    call eval
-    arg1, ask, zero
-    arg2, rv, zero
-    call cons
-    arg2, cenv, zero
-    call cons
-    cenv, rv, zero
-    rv, ask, zero
-    ev_rets
-ev_def_top:
+    bcons rv, ev_def_fn            ; (define (f ...) body ...) -> function form
+    ask, rv, zero                  ; name symbol
     call ev_def_prebind
     arg1, rst, zero
     call cadr
     ex, rv, zero
-    call eval
+    push dstk, ask                 ; preserve the name: eval_loop overwrites `ask`
+    call eval                      ; on every symbol lookup in the value expr
+    pop dstk, ask                  ; restore the name before binding it
     push dstk, rv
     call set_binding
     rv, ask, zero
     ev_rets
 
-; ev_def_prebind: ask = name; extend genv/cenv with (name . nil).
+; ev_def_prebind: ask = name; ensure a (name . nil) binding exists where the rest
+; of the current body will see it.
+;   * top level (cenv == genv): prepend a fresh (name . nil) onto genv.
+;   * internal: SPLICE (name . nil) into cenv IN PLACE -- mutate the head pair's
+;     cdr instead of rebinding the cenv register. `eval` callee-saves cenv, so a
+;     register rebind here would be undone the instant this define's own eval
+;     frame returns (the historical "internal define doesn't persist" bug);
+;     mutating the structure cenv already points at is what carries the binding
+;     forward to the later forms of the body.
 ev_def_prebind:
     enter
     arg1, ask, zero
     arg2, zero, zero
-    call cons
-    arg1, rv, zero
+    call cons                      ; rv = (name . nil)
     beq cenv, genv, ev_dpb_g
-    arg2, cenv, zero
-    call cons
-    cenv, rv, zero
+    push dstk, rv                  ; spill the new binding across the splice cons
+    arg1, cenv, zero
+    call cdr                       ; tail = cdr(cenv)
+    pop dstk, arg1                 ; arg1 = (name . nil)
+    arg2, rv, zero                 ; arg2 = tail
+    call cons                      ; rv = ((name . nil) . tail)
+    arg1, cenv, zero
+    arg2, rv, zero
+    call set_cdr                   ; cenv := (head (name . nil) . tail)
     rets
 ev_dpb_g:
+    arg1, rv, zero
     arg2, genv, zero
     call cons
     genv, rv, zero

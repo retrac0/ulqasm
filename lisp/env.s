@@ -128,10 +128,16 @@ ebi_loop:
     elst, rv, zero
     pop dstk, arg1
     call car
-    push dstk, rv
+    push dstk, rv                   ; name
     call cadr
     ex, rv, zero
+    push dstk, elst                 ; spill loop-carried roots across eval: a
+    push dstk, pks                  ; user-call init runs the evaluator, which
+    push dstk, pvs                  ; reuses elst/pks/pvs as its own scratch
     call eval
+    pop dstk, pvs
+    pop dstk, pks
+    pop dstk, elst
     pop dstk, arg1                  ; name
     push dstk, rv                   ; value
     arg2, pks, zero
@@ -160,7 +166,9 @@ ev_letstar_bind:
     push dstk, rv                   ; name
     call cadr
     ex, rv, zero
-    call eval
+    push dstk, elst                 ; preserve the remaining bindings: a user-call
+    call eval                       ; init reuses elst as evaluator scratch
+    pop dstk, elst
     pop dstk, arg1                  ; name
     arg2, rv, zero                  ; value
     call cons
@@ -206,7 +214,9 @@ elri_one:
     ask, rv, zero
     call cadr
     ex, rv, zero
-    call eval
+    push dstk, ask                  ; preserve the name across the init eval
+    call eval                       ; (eval_loop overwrites `ask` on each lookup)
+    pop dstk, ask
     push dstk, rv
     call set_binding
     rets

@@ -32,6 +32,34 @@
 
 (test-end 'control-derived)
 
+(test-begin 'control-binding-user-call)
+
+; Regression: a binding form whose init calls a user-defined function must not
+; drop sibling bindings. Evaluating a user call runs the evaluator, which reuses
+; elst / pks / pvs / fn (and ask) as scratch -- so each binding helper must spill
+; its loop-carried state across the init eval. Single-binding forms always
+; worked (the scratch happens to be nil afterward); the bug bit >= 2 bindings in
+; let / let* / letrec / named let / fluid-let.
+(define (uc-id x) x)
+(define uc-base 5)
+
+(assert 'let-user-call-first  (let ((a (uc-id 1)) (b 2)) (list a b)) '(1 2))
+(assert 'let-user-call-second (let ((a 1) (b (uc-id 2))) (list a b)) '(1 2))
+(assert 'let-user-call-all
+  (let ((a (uc-id 1)) (b (uc-id 2)) (c (uc-id 3))) (list a b c)) '(1 2 3))
+(assert 'letstar-user-call
+  (let* ((a (uc-id 1)) (b (+ a 2)) (c (uc-id (* b 10)))) (list a b c)) '(1 3 30))
+(assert 'letrec-user-call (letrec ((a (uc-id 1)) (b (uc-id 2))) (list a b)) '(1 2))
+; A letrec value init that merely references another variable also clobbered the
+; name register (the binding has to be written under the saved name).
+(assert 'letrec-value-ref (letrec ((a (+ uc-base 1)) (b 9)) (list a b)) '(6 9))
+(assert 'named-let-user-call-init
+  (let loop ((a (uc-id 1)) (b 2)) (list a b)) '(1 2))
+(assert 'fluid-let-user-call
+  (fluid-let ((fl-p (uc-id 1)) (fl-q 2)) (list fl-p fl-q)) '(1 2))
+
+(test-end 'control-binding-user-call)
+
 (test-begin 'control-dynamic)
 
 (assert 'fluid-let-simple (fluid-let ((x 10)) (+ x 1)) 11)
