@@ -24,7 +24,6 @@ Input is a sequence of **s-expressions** separated by whitespace.
 | `(a . b)` | dotted pair (improper list) |
 | `'e` | shorthand for `(quote e)` |
 | `()` | empty list, read as `nil` |
-| `#t`, `#f` | boolean literals (both read as symbols; see below) |
 | `sym` | symbol |
 | `123`, `-5` | fixnum literal (decimal) |
 | `#\c` | character literal — reads as the **fixnum** char code (e.g. `#\A` → `65`) |
@@ -75,14 +74,21 @@ fixnum-chars**; the reader provides `#\c` and `"…"` literals as sugar over tho
 representations (see Lexical syntax), but no separate type is introduced. `getc`/
 `putc` are the byte-I/O layer; `write-string` (prelude) emits a fixnum-char list.
 
-### Booleans and `#f`
+### Booleans
 
-The reader accepts `#t` and `#f`. **`#f` reads as `nil`** (the same object), and
-`nil`/`'()` is the **sole false value** — everything that is not `nil` (including
-fixnum `0` and `#t`) is true. This is the historical **Common Lisp / LISP 1.5**
-"generalized boolean" model, retained intentionally; it diverges from R7RS, where
-`#f` and `'()` are distinct and only `#f` is false. (The tag space has room for a
-distinct `#f`; the choice not to add one is deliberate — see Architecture.md §2.)
+There are **no boolean literals** and no boolean type. `nil`/`'()` is the **sole
+false value** — everything else (including fixnum `0`) is true. The canonical
+truth value is **`true`**, a self-evaluating symbol bound in the global
+environment; every predicate (`eq?`, `<`, `pair?`, …) and `(and)` yield it.
+There is no `false` atom — write `nil` (or `'()`). The old `#t`/`#f` reader sugar
+has been removed: `#t`/`#f` are now reader errors, and the short alias `t` is
+retired.
+
+This is the historical **Common Lisp / LISP 1.5** "generalized boolean" model
+taken to its minimal conclusion: one named truth constant, no boolean syntax. It
+diverges from R7RS, where `#f` and `'()` are distinct objects and only `#f` is
+false. (The tag space still has room for a distinct boolean immediate should one
+ever be wanted — see Architecture.md §2 — but by design none exists.)
 
 ### Fixnum range and arithmetic
 
@@ -123,8 +129,8 @@ run after their body — a tail call through them is bounded by that single fram
 | `(unless test body …)` | `begin` body when `test` is false, else `nil` |
 | `(cond (test body …) … (else body …))` | First true test wins; supports `(test)` and `(test => proc)` |
 | `(case key ((datum …) body …) … (else body …))` | `eqv?` dispatch on datum lists |
-| `(and e …)` | Short-circuit; `(and)` → `#t` |
-| `(or e …)` | Short-circuit; `(or)` → `#f` |
+| `(and e …)` | Short-circuit; `(and)` → `true` |
+| `(or e …)` | Short-circuit; `(or)` → `nil` |
 | `(let ((var init) …) body …)` | Parallel bindings |
 | `(let name ((var init) …) body …)` | Named let — a local tail-recursive loop |
 | `(let* ((var init) …) body …)` | Sequential bindings |
@@ -201,7 +207,7 @@ proper-tail-call regression suite.
 | 4.2 Derived | **partial** | let/let*/letrec, named let, set!, begin, cond (incl. `=>`), case, and/or, when, unless; `fluid-let`, `guard`/`raise`; no `do`, no `quasiquote`, no macros |
 | 4.3 Macros | **omitted** | no `define-syntax` |
 | 5 Definitions | **partial** | top-level define; internal define is limited (see below) |
-| 6.1 Equivalence | **partial** | eq?/eqv?/equal? (equal? in prelude); `#f`/`'()` divergence |
+| 6.1 Equivalence | **partial** | eq?/eqv?/equal? (equal? in prelude) |
 | 6.2 Numbers | **partial** | fixnums only; 30-bit wrap |
 | 6.3 Booleans | **partial** | not, boolean? |
 | 6.4 Lists | **partial** | list, list?, set-cdr!, prelude helpers |
@@ -213,7 +219,7 @@ proper-tail-call regression suite.
 
 | R7RS | This interpreter |
 |------|------------------|
-| `#f` distinct from `'()`; only `#f` false | `#f` reads as `nil`; `nil`/`'()` is the sole false value (Common Lisp model) |
+| `#t`/`#f` literals; `#f` is the sole false | No boolean literals; `true` is a self-evaluating atom, `nil`/`'()` is the sole false value (Common Lisp model) |
 | Full numeric tower | Fixnums only, 30-bit wrap |
 | `call/cc` | Delimited continuations only (`reset`/`shift`) |
 | `parameterize` / `make-parameter` | `fluid-let` (dynamic variable binding) |

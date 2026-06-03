@@ -59,8 +59,10 @@ is range-based on the top bits:
 `types.s` is the single edit point for the tag scheme: predicates (`bcons`,
 `bfixc`, …) and (de)constructors (`tag_fixnum`, `tag_cons`, …) live there. The
 top "11" quadrant (`>= 0xC0000000`) is unused — there is room for a distinct
-`#f`/boolean immediate, but by design `#f` reads as `nil` and `nil` is the sole
-false value (the historical Common Lisp / LISP 1.5 model; see Spec.md).
+boolean immediate, but by design none exists: there are no `#t`/`#f` literals,
+the canonical truth value `true` is just a self-evaluating interned symbol, and
+`nil` is the sole false value (the historical Common Lisp / LISP 1.5 model; see
+Spec.md).
 
 ## 3. Memory and the GC contract
 
