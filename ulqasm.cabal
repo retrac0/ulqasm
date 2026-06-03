@@ -75,6 +75,15 @@ test-suite ulqasm-test
   type:             exitcode-stdio-1.0
   hs-source-dirs:   test
   main-is:          Main.hs
+  other-modules:
+    Tests.Helpers
+    Tests.Assembler
+    Tests.Linker
+    Tests.Lisp
+    Tests.Listing
+    Tests.Monitor
+    Tests.Protolisp
+    Tests.Sim
   default-language: GHC2021
   ghc-options:      -Wall -Wcompat
   build-depends:
