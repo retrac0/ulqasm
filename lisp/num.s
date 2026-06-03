@@ -264,7 +264,7 @@ ev_mod_store:
     tag_fixnum rv, nr
     ev_rets
 
-; --- comparisons (rv = #t / nil) --------------------------------------------
+; --- comparisons (rv = true / nil) --------------------------------------------
 
 ev_numeq:
     call eval2
@@ -304,7 +304,7 @@ ev_gte:
     rv, zero, zero
     ev_rets
 ev_num_t:
-    rv, sym_tf, zero
+    rv, sym_true, zero
     ev_rets
 ev_numerr:
     set pptr, [str_err_num]

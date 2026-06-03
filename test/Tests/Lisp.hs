@@ -34,13 +34,13 @@ lispTypedTests =
         "-6\n-6\n-2\n2\n"
   , testCase "a lone - is still subtraction, not a number" $
       assertDemoIO "lisp/lisp.s" 5000000 "(- 9 2)\n" "7\n"
-  , testCase "comparisons return t / nil (signed)" $
+  , testCase "comparisons return true / nil (signed)" $
       assertDemoIO "lisp/lisp.s" 5000000
         "(= 5 5)\n(= 5 6)\n(< 2 5)\n(< 5 2)\n(< -3 2)\n(< 2 -3)\n(< -5 -2)\n"
-        "#t\nnil\n#t\nnil\n#t\nnil\n#t\n"
+        "true\nnil\ntrue\nnil\ntrue\nnil\ntrue\n"
   , testCase "eq? and pair? work on fixnums" $
       assertDemoIO "lisp/lisp.s" 5000000
-        "(eq? 3 3)\n(eq? 3 4)\n(pair? 5)\n(pair? '(a))\n" "#t\nnil\nnil\n#t\n"
+        "(eq? 3 3)\n(eq? 3 4)\n(pair? 5)\n(pair? '(a))\n" "true\nnil\nnil\ntrue\n"
   , testCase "numbers mix with symbolic lists" $
       assertDemoIO "lisp/lisp.s" 5000000
         "(cons 1 (cons 'a nil))\n(car '(7 8 9))\n(cdr '(7 8 9))\n"

@@ -4,9 +4,9 @@
 (test-begin 'forms-when-unless)
 
 (assert 'when-true (when (= 1 1) 'a 'b) 'b)
-(assert 'when-false (when #f 'x) nil)
-(assert 'unless-false (unless #f 7) 7)
-(assert 'unless-true (unless #t 7) nil)
+(assert 'when-false (when nil 'x) nil)
+(assert 'unless-false (unless nil 7) 7)
+(assert 'unless-true (unless true 7) nil)
 
 (test-end 'forms-when-unless)
 
@@ -25,6 +25,6 @@
 
 ; builtins (car, cdr) are not first-class closures; use lambdas as procs
 (assert 'cond-arrow (cond ((assq 'b '((a 1) (b 2))) => (lambda (p) (cdr p))) (else 'no)) '(2))
-(assert 'cond-arrow-skip (cond (#f => (lambda (x) x)) (10 => (lambda (n) (* n 2)))) 20)
+(assert 'cond-arrow-skip (cond (nil => (lambda (x) x)) (10 => (lambda (n) (* n 2)))) 20)
 
 (test-end 'forms-cond-arrow)

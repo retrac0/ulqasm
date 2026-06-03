@@ -22,7 +22,7 @@ ev_and_loop:
     ex, rv, zero
     call eval
     pop dstk, elst
-    bz rv, ev_and_fail             ; #f -> short-circuit to false
+    bz rv, ev_and_fail             ; nil -> short-circuit to false
     jmp ev_and_loop
 ev_and_last:
     arg1, elst, zero
@@ -30,7 +30,7 @@ ev_and_last:
     ex, rv, zero
     jmp eval_loop                  ; TAIL
 ev_and_empty:
-    rv, sym_tf, zero               ; (and) => #t
+    rv, sym_true, zero             ; (and) => true
     jmp eval_return
 ev_and_fail:
     rv, zero, zero

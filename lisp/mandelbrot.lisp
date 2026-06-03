@@ -37,7 +37,7 @@
         ((< n 11) #\-)
         ((< n 14) #\=)
         ((< n 18) #\+)
-        (t #\%))))
+        (else #\%))))
 
 ; Pixel -> complex-plane coordinate (scaled).  View: x in [-2.5, 1.0],
 ; y in [-1.15, 1.15], over 70 columns x 32 rows.
@@ -49,13 +49,13 @@
 
 (define step (lambda (zx zy cx cy n zx2 zy2)
   (cond ((< 16384 (+ zx2 zy2)) n)
-        (t (iter (+ (- zx2 zy2) cx)
+        (else (iter (+ (- zx2 zy2) cx)
                  (+ (/ (* 2 (* zx zy)) 4096) cy)
                  cx cy (+ n 1))))))
 
 (begin (set! iter (lambda (zx zy cx cy n)
   (cond ((= n maxiter) n)
-        (t (step zx zy cx cy n
+        (else (step zx zy cx cy n
                  (/ (* zx zx) 4096)
                  (/ (* zy zy) 4096))))))
   nil)
@@ -63,13 +63,13 @@
 ; Draw one row left to right, then a newline.
 (define drawcol (lambda (col cy)
   (cond ((= col xres) (putc #\newline))
-        (t (begin (putc (shade (iter 0 0 (cxat col) cy 0)))
+        (else (begin (putc (shade (iter 0 0 (cxat col) cy 0)))
                   (drawcol (+ col 1) cy))))))
 
 ; Draw every row top to bottom.
 (define drawrow (lambda (row)
   (cond ((= row yres) nil)
-        (t (begin (drawcol 0 (cyat row))
+        (else (begin (drawcol 0 (cyat row))
                   (drawrow (+ row 1)))))))
 
 (drawrow 0)

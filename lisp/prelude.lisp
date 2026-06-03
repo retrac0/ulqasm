@@ -3,9 +3,9 @@
 ;     cat lisp/prelude.lisp | sim lisp/build/lisp.bin
 
 (define list? (lambda (x)
-  (cond ((null? x) #t)
+  (cond ((null? x) true)
         ((pair? x) (list? (cdr x)))
-        (else #f))))
+        (else nil))))
 
 (define length (lambda (l)
   (cond ((null? l) 0)
@@ -68,8 +68,8 @@
 (define even? (lambda (n) (= (mod n 2) 0)))
 
 (define boolean? (lambda (x)
-  (cond ((eq? x #t) #t)
-        ((eq? x #f) #t)
+  (cond ((eq? x true) true)
+        ((eq? x nil) true)
         (else nil))))
 (define symbol? (lambda (x) (and (not (pair? x)) (not (number? x)) (not (null? x))
                                  (not (boolean? x)))))

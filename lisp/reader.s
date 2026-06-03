@@ -79,20 +79,10 @@ re_sharp:
     inc linepos
     call nextns
     bnz deof, re_eof
-    beq rc, ['t'], re_sharp_t
-    beq rc, ['f'], re_sharp_f
     beq rc, [';'], re_sharp_scom
     beq rc, ['\\'], re_sharp_char
     set pptr, [str_err_sharp]
     jmp read_err
-re_sharp_t:
-    inc linepos
-    rv, sym_tf, zero
-    rets
-re_sharp_f:
-    inc linepos
-    rv, zero, zero                 ; #f reads as nil
-    rets
 re_sharp_scom:
     inc linepos
     call read_expr                 ; discard (R7RS #; comment)

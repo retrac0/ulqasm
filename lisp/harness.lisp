@@ -8,14 +8,14 @@
 
 ; Structural equality for lists (eq? is identity only).
 (define equal? (lambda (a b)
-  (cond ((eq? a b) #t)
+  (cond ((eq? a b) true)
         ((pair? a) (cond ((pair? b)
                           (cond ((equal? (car a) (car b))
                                  (equal? (cdr a) (cdr b)))
-                                (else #f)))
-                        (else #f)))
+                                (else nil)))
+                        (else nil)))
         ((and (number? a) (number? b)) (= a b))
-        (else #f))))
+        (else nil))))
 
 (define pass-count 0)
 (define fail-count 0)

@@ -12,7 +12,7 @@
 (assert 'lambda-apply ((lambda (x) x) 99) 99)
 (assert 'variadic-lambda ((lambda x x) 3) '(3))
 (assert 'if-as-value
-  ((if #f (lambda (a b) (+ a b)) (lambda (a b) (* a b))) 3 4)
+  ((if nil (lambda (a b) (+ a b)) (lambda (a b) (* a b))) 3 4)
   12)
 
 (test-end 'core-primitives)
@@ -28,30 +28,30 @@
 
 (test-begin 'core-equivalence)
 
-(assert 'eqv-fixnum (eqv? 2 2) #t)
-(assert 'eqv-sym (eqv? 'a 'a) #t)
-(assert 'eq-sym (eq? 'a 'a) #t)
+(assert 'eqv-fixnum (eqv? 2 2) true)
+(assert 'eqv-sym (eqv? 'a 'a) true)
+(assert 'eq-sym (eq? 'a 'a) true)
 (assert 'eq-cons (eq? '(a) '(a)) nil)
-(assert 'equal-list (equal? '(a (b) c) '(a (b) c)) #t)
-(assert 'equal-fixnum (equal? 2 2) #t)
+(assert 'equal-list (equal? '(a (b) c) '(a (b) c)) true)
+(assert 'equal-fixnum (equal? 2 2) true)
 
 (test-end 'core-equivalence)
 
 (test-begin 'core-booleans)
 
-(assert 'not-f (not #f) #t)
-(assert 'not-t (not #t) nil)
-(assert 'booleanq-t (boolean? #t) #t)
-(assert 'booleanq-f (boolean? #f) #t)
+(assert 'not-f (not nil) true)
+(assert 'not-t (not true) nil)
+(assert 'booleanq-t (boolean? true) true)
+(assert 'booleanq-f (boolean? nil) true)
 (assert 'booleanq-n (boolean? 0) nil)
 
 (test-end 'core-booleans)
 
 (test-begin 'core-symbols)
 
-(assert 'symbolq (symbol? 'foo) #t)
+(assert 'symbolq (symbol? 'foo) true)
 (assert 'symbolq-f (symbol? 42) nil)
-(assert 'pairq-cons (pair? '(z)) #t)
-(assert 'nullq-nil (null? nil) #t)
+(assert 'pairq-cons (pair? '(z)) true)
+(assert 'nullq-nil (null? nil) true)
 
 (test-end 'core-symbols)

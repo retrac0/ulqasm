@@ -44,9 +44,7 @@ sym_setbang:  .word 0
 sym_lambda:   .word 0
 sym_define:   .word 0
 sym_else:     .word 0
-sym_t:        .word 0
-sym_tf:       .word 0
-sym_ff:       .word 0
+sym_true:     .word 0
 sym_nil:      .word 0
 sym_add:      .word 0
 sym_sub:      .word 0

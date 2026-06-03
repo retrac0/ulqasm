@@ -24,7 +24,7 @@
     genv, rv, zero
 %endm
 
-; init_syms: intern builtins and seed genv with #t/#f/t bindings.
+; init_syms: intern builtins and seed genv with the self-evaluating `true`.
 init_syms:
     enter
     intern_sym sym_quote,  s_quote
@@ -43,9 +43,7 @@ init_syms:
     intern_sym sym_lambda, s_lambda
     intern_sym sym_define, s_define
     intern_sym sym_else,   s_else
-    intern_sym sym_t,      s_t
-    intern_sym sym_tf,     s_tf
-    intern_sym sym_ff,     s_ff
+    intern_sym sym_true,   s_true
     intern_sym sym_nil,    s_nil
     intern_sym sym_add,    s_add
     intern_sym sym_sub,    s_sub
@@ -90,9 +88,7 @@ init_syms:
     intern_sym sym_unless, s_unless
     intern_sym sym_arrow,  s_arrow
     usr_sym_min, sym_free, zero
-    bind_sym sym_tf, sym_tf
-    bind_sym sym_ff, zero
-    bind_sym sym_t, sym_tf
+    bind_sym sym_true, sym_true
     rets
 
 ; intern: look up the null-terminated string at mem[nameptr]; return its

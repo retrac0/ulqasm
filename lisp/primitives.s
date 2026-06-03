@@ -56,49 +56,49 @@ cddr:
     call cdr
     rets
 
-; do_true: rv = #t
+; do_true: rv = true
 do_true:
-    rv, sym_tf, zero
+    rv, sym_true, zero
     retl
 
-; do_false: rv = #f (nil)
+; do_false: rv = nil
 do_false:
     rv, zero, zero
     retl
 
-; do_eq: rv = #t if arg1 == arg2 (identity), else #f.
+; do_eq: rv = true if arg1 == arg2 (identity), else nil.
 do_eq:
     beq arg1, arg2, do_true
     jmp do_false
 
-; do_pair: rv = #t if arg1 is a cons, else #f.
+; do_pair: rv = true if arg1 is a cons, else nil.
 do_pair:
     bcons arg1, do_true
     jmp do_false
 
-; do_null: rv = #t if arg1 is nil, else #f.
+; do_null: rv = true if arg1 is nil, else nil.
 do_null:
     bz arg1, do_true
     jmp do_false
 
-; do_not: rv = #t iff arg1 is #f.
+; do_not: rv = true iff arg1 is nil.
 do_not:
     bz arg1, do_true
     jmp do_false
 
-; do_fixnum: rv = #t if arg1 is a fixnum.
+; do_fixnum: rv = true if arg1 is a fixnum.
 do_fixnum:
     bnfix arg1, do_false
     jmp do_true
 
-; do_zero: rv = #t if arg1 is fixnum 0.
+; do_zero: rv = true if arg1 is fixnum 0.
 do_zero:
     bnfix arg1, do_false
     sub na, arg1, fixtag
     bnz na, do_false
     jmp do_true
 
-; do_listq: rv = #t if arg1 is a proper list.
+; do_listq: rv = true if arg1 is a proper list.
 do_listq:
     enter
     gtmp, zero, zero
@@ -115,7 +115,7 @@ dl_pair:
     arg1, rv, zero
     jmp dl_loop
 dl_true:
-    rv, sym_tf, zero
+    rv, sym_true, zero
     rets
 dl_false:
     rv, zero, zero
