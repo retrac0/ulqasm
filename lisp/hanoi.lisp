@@ -5,28 +5,29 @@
 ;
 ; Pegs are numbered 0, 1, 2 (shown as A, B, C).  Each line is one move of disk N
 ; from peg F to peg T.  Default: 5 disks, move the whole stack from peg 0 to peg 2.
+;
+; Text is emitted with string literals via write-string, and pegs/punctuation
+; with character literals (#\A, #\space, ...).  The bare REPL does not load the
+; prelude, so the demo defines write-string itself.
+
+(define write-string (lambda (s)
+  (cond ((null? s) nil)
+        (else (begin (putc (car s)) (write-string (cdr s)))))))
 
 (define peg-char (lambda (p)
-  (cond ((= p 0) 65)
-        ((= p 1) 66)
-        (else 67))))
+  (cond ((= p 0) #\A)
+        ((= p 1) #\B)
+        (else #\C))))
 
 (define print-move (lambda (disk from to)
   (begin
-    (putc 77)
-    (putc 111)
-    (putc 118)
-    (putc 101)
-    (putc 32)
+    (write-string "Move ")
     (display disk)
-    (putc 32)
+    (putc #\space)
     (putc (peg-char from))
-    (putc 32)
-    (putc 45)
-    (putc 62)
-    (putc 32)
+    (write-string " -> ")
     (putc (peg-char to))
-    (putc 10)
+    (putc #\newline)
     nil)))
 
 (letrec ((hanoi (lambda (n from to spare)

@@ -27,8 +27,22 @@ Input is a sequence of **s-expressions** separated by whitespace.
 | `#t`, `#f` | boolean literals (both read as symbols; see below) |
 | `sym` | symbol |
 | `123`, `-5` | fixnum literal (decimal) |
+| `#\c` | character literal — reads as the **fixnum** char code (e.g. `#\A` → `65`) |
+| `#\space` … | named character: `space` 32, `newline` 10, `tab` 9, `return` 13, `null` 0, `delete` 127, `escape` 27, `backspace` 8, `alarm` 7 |
+| `"…"` | string literal — reads as `(quote (c1 c2 …))`, a list of fixnum-chars |
 | `; …` | comment to end of line |
 | `#; e` | discarded (comment) s-expression |
+
+**Character and string literals are reader sugar only** (the MacLisp model — see
+Data types). A character *is* a fixnum, so `#\A` self-evaluates like `65`. A
+string *is* a list of fixnum-chars; it reads pre-quoted so it self-evaluates in
+operand position (`(display "hi")` works, `(define s "hi")` binds `s` to the
+list `(104 105)`). Consequences: a string **prints** as its raw fixnum list (use
+`write-string`, below, to emit text); `""` reads as `nil`; a string written
+*inside* already-quoted data carries an extra nested `quote`. **String escapes:**
+`\n` `\t` `\r` `\0` `\\` `\"` (any other `\x` is the literal `x`). **Limits:** a
+string may not span an input line and is capped at 127 chars; an unterminated
+string or unknown `#\name` is a (halting) reader error.
 
 **Whitespace** is space and newline.
 
@@ -55,7 +69,11 @@ Every value is one of four kinds, represented as a single 32-bit tagged word
 | **fixnum** | Immediate signed integer |
 | **cons** | Heap pair; collected by copying GC |
 
-There are no strings, characters, vectors, or numeric tower beyond fixnums.
+There are no *distinct* string, character, vector, or numeric-tower types. As in
+early MacLisp, **a character is a fixnum** (its code) and **a string is a list of
+fixnum-chars**; the reader provides `#\c` and `"…"` literals as sugar over those
+representations (see Lexical syntax), but no separate type is introduced. `getc`/
+`putc` are the byte-I/O layer; `write-string` (prelude) emits a fixnum-char list.
 
 ### Booleans and `#f`
 
@@ -157,7 +175,8 @@ run after their body — a tail call through them is bounded by that single fram
 
 `prelude.lisp` defines `length`, `append`, `reverse`, `memq`, `assq`, `member`,
 `assoc`, `list-tail`, `list-ref`, `list-copy`, `make-list`, `abs`, `max`, `min`,
-parity and sign predicates, `boolean?`, `symbol?`, `map`, `for-each`, folds, etc.
+parity and sign predicates, `boolean?`, `symbol?`, `map`, `for-each`, folds,
+`write-string` (emit a fixnum-char list as bytes), etc.
 These are **not** loaded by the bare REPL.
 
 ## Testing
@@ -188,7 +207,7 @@ proper-tail-call regression suite.
 | 6.4 Lists | **partial** | list, list?, set-cdr!, prelude helpers |
 | 6.5 Symbols | **partial** | symbol?, pair? |
 | Tail calls | **yes** | proper tail calls in all tail positions |
-| Strings/chars/vectors | **omitted** | fixnum-only by design |
+| Strings/chars/vectors | **omitted** | no distinct types; `#\c`/`"…"` are reader sugar over fixnums / fixnum-lists |
 
 ## Intentional divergences
 
@@ -203,7 +222,8 @@ proper-tail-call regression suite.
 ## Not yet implemented
 
 `do`, `quasiquote`/`unquote`, `define-syntax` (macros), `parameterize`/
-`make-parameter`, strings/characters/vectors, and a REPL-loaded prelude.
+`make-parameter`, *distinct* string/character/vector types (only the `#\c`/`"…"`
+reader sugar over fixnums exists), and a REPL-loaded prelude.
 **Internal `define`** parses but a binding does not reliably persist to later
 body forms; use `letrec` / named `let` for local recursion.
 

@@ -7,6 +7,13 @@
 ; next = (a * seed + c) mod m, then bucket = seed mod bins.  Counts are kept in a
 ; proper list of length bins; bars scale to the largest bucket.  Arithmetic wraps
 ; at 30 bits like all fixnum ops.
+;
+; Labels are emitted with string literals via write-string; the bare REPL does
+; not load the prelude, so the demo defines write-string itself.
+
+(define write-string (lambda (s)
+  (cond ((null? s) nil)
+        (else (begin (putc (car s)) (write-string (cdr s)))))))
 
 (define bins 16)
 
@@ -54,7 +61,7 @@
 
 (define put-stars (lambda (n)
   (cond ((= n 0) nil)
-        (else (begin (putc 42) (put-stars (- n 1)))))))
+        (else (begin (putc #\*) (put-stars (- n 1)))))))
 
 (define bar-len (lambda (count peak)
   (cond ((= peak 0) 0)
@@ -63,10 +70,9 @@
 (define print-row (lambda (i count peak)
   (begin
     (display i)
-    (putc 58)
-    (putc 32)
+    (write-string ": ")
     (put-stars (bar-len count peak))
-    (putc 10)
+    (putc #\newline)
     nil)))
 
 (define print-hist (lambda (i counts peak)
@@ -82,13 +88,6 @@
                                (inc-at counts (bucket seed))))))))
   (let ((counts (sample samples 1 (zeros bins))))
     (begin
-      (putc 76)
-      (putc 67)
-      (putc 71)
-      (putc 32)
-      (putc 104)
-      (putc 105)
-      (putc 115)
-      (putc 116)
-      (putc 10)
+      (write-string "LCG hist")
+      (putc #\newline)
       (print-hist 0 counts (max-list counts)))))

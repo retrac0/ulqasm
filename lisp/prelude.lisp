@@ -90,4 +90,14 @@
   (cond ((null? l) init)
         (else (f (car l) (fold-right f init (cdr l)))))))
 
+; write-string -- emit a string (a list of fixnum-chars, e.g. a "..." literal)
+; byte by byte. The output complement to the reader's string literals, since a
+; string otherwise prints as its raw fixnum list. Recurs directly rather than via
+; for-each because putc is a primitive recognised only in operator position --
+; it is not a first-class value that could be passed as an argument. The tail
+; call keeps this O(1) in control stack for long strings.
+(define write-string (lambda (s)
+  (cond ((null? s) nil)
+        (else (begin (putc (car s)) (write-string (cdr s)))))))
+
 nil
