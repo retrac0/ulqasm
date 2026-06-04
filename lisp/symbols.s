@@ -70,6 +70,7 @@ init_syms:
     intern_sym sym_eof_objectq, s_eof_objectq
     intern_sym sym_eof,    s_eof
     intern_sym sym_read,   s_read
+    intern_sym sym_repl,   s_repl
     intern_sym sym_use_lisp_reader, s_use_lisp_reader
     intern_sym sym_apply,  s_apply
     intern_sym sym_write,  s_write

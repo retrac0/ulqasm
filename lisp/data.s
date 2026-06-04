@@ -71,6 +71,7 @@ sym_read_line: .word 0
 sym_eof_objectq: .word 0
 sym_eof:      .word 0
 sym_read:     .word 0             ; the user `read` symbol (for the REPL read-switch)
+sym_repl:     .word 0             ; the user `repl` symbol (the Lisp read-eval-print loop)
 sym_use_lisp_reader: .word 0
 sym_apply:    .word 0
 sym_write:    .word 0

@@ -37,7 +37,51 @@
 
 ; lp-write / lp-display: emit to the UART.  These are the eventual replacements
 ; for the asm write/display once Step 4 routes the REPL through Lisp.
-(define lp-write (lambda (x) (write-string (write-to-string x))))
+; --- imperative, budget/depth-guarded printer (used by the REPL) ------------
+; The interactive REPL can be handed any value -- including a closure or a cyclic
+; structure -- so lp-write emits directly with putc under a node budget and a
+; depth cap, eliding the excess as "...", mirroring print_obj's PRINT_BUDGET /
+; PRINT_DEPTH_MAX guards. Emitting straight to putc (never consing) means it
+; cannot exhaust the heap, unlike write-to-string above -- which is left
+; unguarded because a difference list cannot be budgeted safely (its tail is
+; built before the head is charged) and it only ever renders small test data.
+(define pr-dots (cons 46 (cons 46 (cons 46 nil))))   ; "..."
+(define pr-left 0)         ; remaining node budget
+(define pr-depth 0)        ; current nesting depth
+
+(define emit-obj (lambda (x)
+  (cond ((< pr-left 1) (write-string pr-dots))
+        ((> pr-depth 64) (write-string pr-dots))
+        (else (begin (set! pr-left (- pr-left 1))
+                     (set! pr-depth (+ pr-depth 1))
+                     (emit-dispatch x)
+                     (set! pr-depth (- pr-depth 1)))))))
+(define emit-dispatch (lambda (x)
+  (cond ((null? x) (write-string pr-nil-name))
+        ((number? x) (write-string (number->string x)))
+        ((pair? x) (begin (putc 40) (emit-seq x) (putc 41)))
+        (else (write-string (symbol->chars x))))))
+(define emit-seq (lambda (x)
+  (begin (emit-obj (car x)) (emit-seq-rest (cdr x)))))
+(define emit-seq-rest (lambda (d)
+  (cond ((null? d) nil)
+        ((< pr-left 1) (begin (putc 32) (write-string pr-dots)))
+        ((pair? d) (begin (putc 32) (emit-seq d)))
+        (else (begin (putc 32) (putc 46) (putc 32) (emit-obj d))))))
+
+(define lp-write (lambda (x)
+  (begin (set! pr-left 1024) (set! pr-depth 0) (emit-obj x))))
 (define lp-display lp-write)
+
+; repl: the Lisp read-eval-print loop. Once (use-lisp-reader) flips repl_loop
+; (repl.s) over to it, this reads, evaluates, and prints (via lp-write) every
+; remaining top-level form, looping in constant stack via its tail call and
+; returning only at end of input. It deliberately does NOT catch errors: a raised
+; exception unwinds to the asm repl_loop trampoline, which re-enters (repl) to
+; resume with the next form -- matching the old asm REPL's recover-and-continue.
+(define repl (lambda ()
+  (let ((form (read)))
+    (cond ((eof-object? form) nil)
+          (else (begin (lp-write (eval form)) (putc 10) (repl)))))))
 
 nil

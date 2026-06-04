@@ -10,29 +10,30 @@ main:
     gstk, zero, zero
     dlim, zero, zero
 repl_loop:
-    bnz lisp_reader_on, repl_lisp_read
+    bnz lisp_reader_on, repl_lisp
     call nextns                    ; bootstrap: asm reader skips ws/blank lines
     bnz deof, repl_quit            ; no more input
     cenv, genv, zero
     call read_expr                 ; rv = next form
-    jmp repl_have_form
-repl_lisp_read:
-    cenv, genv, zero
-    arg1, sym_read, zero
-    arg2, zero, zero
-    call cons                      ; build the form (read)
     ex, rv, zero
-    call eval                      ; run the Lisp reader -> next datum / eof object
-    beq rv, sym_eof, repl_quit
-repl_have_form:
-    ex, rv, zero
-    cenv, genv, zero
     call eval
     pox, rv, zero
-    call print_obj
+    call print_obj                 ; bootstrap printing (the emergency printer)
     set pchr, ['\n']
     call putc
     jmp repl_loop
+repl_lisp:
+    ; Bootstrap done: hand the read-eval-print loop to Lisp. (repl) reads, evals,
+    ; and prints (via lp-write) every remaining form, returning only at EOF. A
+    ; raised error unwinds back here (raise -> repl_loop), and with the flag set
+    ; we simply re-enter (repl), so the session recovers and continues.
+    cenv, genv, zero
+    arg1, sym_repl, zero
+    arg2, zero, zero
+    call cons                      ; build the form (repl)
+    ex, rv, zero
+    call eval                      ; run the Lisp REPL until end of input
+    jmp repl_quit
 repl_quit:
     halt
 
