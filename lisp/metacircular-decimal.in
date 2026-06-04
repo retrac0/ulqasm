@@ -1,0 +1,107 @@
+; metacircular-decimal.in -- decimal arithmetic for the classic symbolic
+; meta-evaluator (metacircular.lisp), with digits as ATOMS.  These forms are
+; read by the meta-eval's OWN getc reader, not the host.
+;
+; This is a re-imagining of demos/decimal.lisp.  The original spelled a digit as
+; a unary tally list (3 = (i i i)); here a digit is one of the atoms 0..9 and a
+; NUMBER is a list of digit atoms, most-significant first -- so 453 is (4 5 3),
+; zero is the empty list ().  The meta-eval has no arithmetic primitives (only
+; atom, eq, car, cdr, cons, cond, lambda, label), so single-digit arithmetic is
+; driven by two lookup tables: `succ` (increment, with carry) and `dec`
+; (decrement, with borrow).  Everything else is built on those -- no tallies.
+;
+; (This meta-eval also has no `let`; bindings use the classic ((lambda (v) ...) val).)
+;
+; Public operators on unsigned integers (digit-atom lists, MSB first):
+;   (plus a b)   (minus a b, a>=b)   (times a b)   (eqn a b -> t/nil)
+
+; --- generic list utilities ------------------------------------------------
+(define null (lambda (x) (eq x nil)))
+(define and  (lambda (x y) (cond (x y) (t nil))))
+(define cadr  (lambda (x) (car (cdr x))))
+(define caddr (lambda (x) (car (cdr (cdr x)))))
+(define hd (lambda (l) (cond ((null l) '0) (t (car l)))))    ; missing digit is 0
+(define tl (lambda (l) (cond ((null l) nil) (t (cdr l)))))
+(define append (lambda (x y) (cond ((null x) y) (t (cons (car x) (append (cdr x) y))))))
+(define revh (lambda (l a) (cond ((null l) a) (t (revh (cdr l) (cons (car l) a))))))
+(define rev (lambda (l) (revh l nil)))
+(define equal (lambda (x y)
+  (cond ((atom x) (eq x y))
+        ((atom y) nil)
+        ((equal (car x) (car y)) (equal (cdr x) (cdr y)))
+        (t nil))))
+(define asc (lambda (k tbl)                                  ; assoc on a table
+  (cond ((null tbl) nil)
+        ((eq k (car (car tbl))) (car tbl))
+        (t (asc k (cdr tbl))))))
+(define or2 (lambda (x y) (cond ((eq x '1) '1) ((eq y '1) '1) (t '0))))
+
+; --- single-digit arithmetic via tables ------------------------------------
+; succ: d -> (d nextdigit carry)   carry is 1 only on the 9 -> 0 wrap
+; dec : d -> (d prevdigit borrow)  borrow is 1 only on the 0 -> 9 wrap
+(define succ (quote ((0 1 0)(1 2 0)(2 3 0)(3 4 0)(4 5 0)(5 6 0)(6 7 0)(7 8 0)(8 9 0)(9 0 1))))
+(define dec  (quote ((0 9 1)(1 0 0)(2 1 0)(3 2 0)(4 3 0)(5 4 0)(6 5 0)(7 6 0)(8 7 0)(9 8 0))))
+(define incd (lambda (d) (cons (cadr (asc d succ)) (caddr (asc d succ)))))  ; (digit . carry)
+(define decd (lambda (d) (cons (cadr (asc d dec))  (caddr (asc d dec)))))   ; (digit . borrow)
+(define predd (lambda (d) (car (decd d))))                  ; predecessor, d in 1..9
+
+; addd a b -> (sum-digit . carry): increment a, b times (b counted down to 0).
+(define addd (lambda (a b)
+  (cond ((eq b '0) (cons a '0))
+        (t ((lambda (r) ((lambda (s) (cons (car s) (or2 (cdr r) (cdr s)))) (incd (car r))))
+            (addd a (predd b)))))))
+; add3 a b cin -> (digit . carry): like addd, then add an incoming carry.
+(define add3 (lambda (a b c)
+  ((lambda (r) (cond ((eq c '0) r)
+                     (t ((lambda (s) (cons (car s) (or2 (cdr r) (cdr s)))) (incd (car r))))))
+   (addd a b))))
+; subd / sub3: the mirror images, decrementing instead of incrementing.
+(define subd (lambda (a b)
+  (cond ((eq b '0) (cons a '0))
+        (t ((lambda (r) ((lambda (s) (cons (car s) (or2 (cdr r) (cdr s)))) (decd (car r))))
+            (subd a (predd b)))))))
+(define sub3 (lambda (a b c)
+  ((lambda (r) (cond ((eq c '0) r)
+                     (t ((lambda (s) (cons (car s) (or2 (cdr r) (cdr s)))) (decd (car r))))))
+   (subd a b))))
+
+; --- multi-digit add / subtract (operands reversed: least-significant first) -
+(define addc (lambda (a b c)
+  (cond ((and (null a) (and (null b) (eq c '0))) nil)
+        (t ((lambda (r) (cons (car r) (addc (tl a) (tl b) (cdr r)))) (add3 (hd a) (hd b) c))))))
+(define subb (lambda (a b c)                                ; assumes value a >= value b
+  (cond ((and (null a) (and (null b) (eq c '0))) nil)
+        (t ((lambda (r) (cons (car r) (subb (tl a) (tl b) (cdr r)))) (sub3 (hd a) (hd b) c))))))
+(define norm (lambda (n)                                    ; drop leading zero digits
+  (cond ((null n) nil) ((eq (car n) '0) (norm (cdr n))) (t n))))
+(define plus  (lambda (a b) (norm (rev (addc (rev a) (rev b) '0)))))
+(define minus (lambda (a b) (norm (rev (subb (rev a) (rev b) '0)))))
+(define eqn   (lambda (a b) (equal (norm a) (norm b))))
+
+; --- multiplication --------------------------------------------------------
+; muld a b : digit * digit -> number (0..81), by adding a to itself b times.
+(define muld (lambda (a b) (cond ((eq b '0) nil) (t (plus (cons a nil) (muld a (predd b)))))))
+(define onesd (lambda (n) (hd (rev n))))                    ; units digit of a number
+(define tensd (lambda (n) (hd (tl (rev n)))))               ; tens digit (0 if none)
+; smul1 : number * single digit -> number.  Per column: digit*db + carry, keep
+; the units digit, carry the tens digit (digit*9 + 9 < 100, so carry is one digit).
+(define smul1h (lambda (a db c)
+  (cond ((null a) (cond ((eq c '0) nil) (t (cons c nil))))
+        (t ((lambda (p) (cons (onesd p) (smul1h (cdr a) db (tensd p))))
+            (plus (muld (car a) db) (cons c nil)))))))
+(define smul1 (lambda (a db) (norm (rev (smul1h (rev a) db '0)))))
+(define shift10 (lambda (n) (cond ((null n) nil) (t (append n (cons '0 nil))))))  ; * 10
+; times : Horner over b's digits, MSB first -- acc := acc*10 + a*digit.
+(define timesh (lambda (a b acc)
+  (cond ((null b) acc)
+        (t (timesh a (cdr b) (plus (shift10 acc) (smul1 a (car b))))))))
+(define times (lambda (a b) (timesh a b nil)))
+
+; --- exercises (small operands; this is symbolic arithmetic under two layers of
+; interpretation on a simulated machine).  Raw results then t/nil checks.
+(plus '(1 2) '(9))                          ; 12 + 9  -> (2 1) = 21  (carry)
+(minus '(4 5) '(7))                         ; 45 - 7  -> (3 8) = 38  (borrow)
+(times '(1 2) '(3))                         ; 12 * 3  -> (3 6) = 36
+(eqn (plus '(1 2) '(9)) '(2 1))             ; -> t
+(eqn (minus '(5 0) '(8)) '(4 2))            ; 50 - 8 = 42 (borrow across 0) -> t
+(eqn (times '(1 2) '(3)) '(3 6))            ; -> t

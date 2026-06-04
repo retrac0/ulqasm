@@ -28,7 +28,7 @@ SUITES  := $(wildcard tests/*.lisp)
 # Builtin-only smoke subset (no prelude): primitives, control flow, tail calls.
 CORE_SUITES := harness.lisp tests/core.lisp tests/control.lisp tests/tail.lisp tests/zz_results.lisp
 
-.PHONY: all run mandelbrot hanoi prng chess chess-demo test test-core meta-eval debug edge-cases safe clean help
+.PHONY: all run mandelbrot hanoi prng chess chess-demo test test-core meta-eval metacircular metacircular-demo metacircular-decimal debug edge-cases safe clean help
 
 all: $(BUILD)/lisp.bin
 
@@ -85,6 +85,20 @@ test-core: $(BUILD)/lisp.bin
 meta-eval: $(BUILD)/lisp.bin
 	cat meta_eval.lisp | $(SIM) $(BUILD)/lisp.bin
 
+# Classic McCarthy dynamic meta-evaluator with its own getc reader / putc
+# printer (symbols and lists only).  `metacircular` loads the program then
+# forwards your terminal to ITS read-eval-print loop; `metacircular-demo` is the
+# non-interactive showcase (sample object-level forms read by its own reader).
+metacircular: $(BUILD)/lisp.bin
+	cat metacircular.lisp - | $(SIM) $(BUILD)/lisp.bin
+
+metacircular-demo: $(BUILD)/lisp.bin
+	{ cat metacircular.lisp metacircular-demo.in } | $(SIM) $(BUILD)/lisp.bin
+
+# Just the decimal-arithmetic exercise (demos/decimal.lisp ported to this meta-eval).
+metacircular-decimal: $(BUILD)/lisp.bin
+	cat metacircular.lisp metacircular-decimal.in - | $(SIM) $(BUILD)/lisp.bin
+
 debug: $(BUILD)/lisp-debug.bin
 	@echo "Built $(BUILD)/lisp-debug.bin (-DLISP_DEBUG=1)"
 
@@ -98,5 +112,5 @@ clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, hanoi, prng, chess, debug, edge-cases, safe, clean"
+	@echo "Targets: all (default), run, test, meta-eval, metacircular, metacircular-demo, metacircular-decimal, mandelbrot, hanoi, prng, chess, debug, edge-cases, safe, clean"
 	@echo "Assemble lisp.s (data/repl/symbols/gc/primitives/evaluator/{macros,env,...}/reader/...)"

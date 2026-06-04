@@ -1,0 +1,18 @@
+; classic symbolic meta-eval demo -- these are read by the program's OWN
+; getc reader, not the host.  Object language is symbols and lists only.
+(quote (a b c))
+(car '(a b c))
+(cdr '(a b c))
+(cons 'x '(y z))
+(atom 'foo)
+(atom '(a b))
+(eq 'a 'a)
+(eq 'a 'b)
+(cond ((atom 'x) 'is-atom) (t 'not-atom))
+((lambda (x) (cons x (cons x nil))) 'q)
+(cons 'a 'b)
+(define caar (lambda (x) (car (car x))))
+(caar '((p q) r))
+(define ff (lambda (n) (cond ((atom n) n) (t (ff (car n))))))
+(ff '((deep) stuff))
+((label last (lambda (l) (cond ((atom (cdr l)) (car l)) (t (last (cdr l)))))) '(a b c))
