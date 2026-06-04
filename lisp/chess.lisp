@@ -1,7 +1,17 @@
 ; chess.lisp -- a small minimax chess engine for the typed Lisp interpreter.
 ;
-;     cat lisp/chess.lisp | sim lisp/build/lisp.bin
-;     make -C lisp chess
+; This file is a LIBRARY: loading it defines the engine but runs nothing. Load
+; it and then call an entry point at the REPL.  Two ways in:
+;
+;     make -C lisp chess        ; load the engine, then read moves from the REPL
+;     make -C lisp chess-demo   ; non-interactive: tactics puzzles + a self-play
+;
+; Interactive session (moves use the engine's own coordinate notation, e2e4):
+;
+;     (new-game)                ; reset to the start position, White to move
+;     (move "e2e4")             ; play a move for the side to move (errors if illegal)
+;     (engine-move 3)           ; let the engine answer (search depth 3)
+;     (move "g8f6") ...         ; and so on, alternating as you like
 ;
 ; The interpreter has only 30-bit fixnums and four data types (nil, symbol,
 ; fixnum, cons) -- no vectors, no strings, no floats.  So the board is a sparse
@@ -97,15 +107,11 @@
                    (else 0))))
       (if (> p 0) b (- 0 b))))))
 
-; The sum is written as nested two-argument (+ ...) on purpose: this interpreter's
-; variadic `+` miscomputes a 3+-argument call when one argument is a non-trivial
-; function call (it doesn't preserve the running total across the call).  Binary
-; `+` is fine, so we fold by hand.  (`*`, `-`, and `list` are unaffected.)
 (define eval-board (lambda (bd)               ; material + positional, White minus Black
   (cond ((null? bd) 0)
         (else (let ((sq (car (car bd))) (p (cdr (car bd))))
-                (+ (+ (if (> p 0) (pval p) (- 0 (pval (- 0 p))))
-                      (pos-bonus p (sq-r sq) (sq-f sq)))
+                (+ (if (> p 0) (pval p) (- 0 (pval (- 0 p))))
+                   (pos-bonus p (sq-r sq) (sq-f sq))
                    (eval-board (cdr bd))))))))
 
 ; ---------------------------------------------------------------------------
@@ -324,4 +330,77 @@
     (write-string "[3] self-play opening, depth 2:") (putc #\newline) (putc #\newline)
     (play start-board 1 8 2))))
 
-(demo)
+; ---------------------------------------------------------------------------
+; interactive play -- a mutable game you drive one move at a time
+; ---------------------------------------------------------------------------
+;
+; The position and side to move live in two globals, so a move is a single
+; building block (no REPL loop required -- alternate (move ...) / (engine-move
+; ...) however you like, or wrap them in a loop later):
+;
+;     (new-game)            reset to the start position, White to move
+;     (move "e2e4")         play a move for the side to move; errors (and leaves
+;                           the game untouched) if it is illegal or malformed
+;     (engine-move 3)       let the engine answer for the side to move
+
+(define the-board start-board)   ; current position
+(define the-side 1)              ; side to move: 1 = White, -1 = Black
+
+(define file-char? (lambda (c) (and (>= c #\a) (<= c #\h))))
+(define rank-char? (lambda (c) (and (>= c #\1) (<= c #\8))))
+(define str-len (lambda (s) (cond ((null? s) 0) (else (+ 1 (str-len (cdr s)))))))
+(define nth (lambda (s n) (cond ((= n 0) (car s)) (else (nth (cdr s) (- n 1))))))
+
+; Parse a coordinate string ("e2e4" -- which reads as the 4-char list
+; (101 50 101 52)) into a (from . to) move, or nil if it is not four
+; file/rank characters.
+(define parse-move (lambda (s)
+  (if (not (= (str-len s) 4))
+      nil
+      (let ((c1 (nth s 0)) (c2 (nth s 1)) (c3 (nth s 2)) (c4 (nth s 3)))
+        (if (and (file-char? c1) (rank-char? c2) (file-char? c3) (rank-char? c4))
+            (cons (sqr (- c2 #\1) (- c1 #\a)) (sqr (- c4 #\1) (- c3 #\a)))
+            nil)))))
+
+(define move-member? (lambda (m moves)
+  (cond ((null? moves) nil)
+        ((and (= (car m) (car (car moves))) (= (cdr m) (cdr (car moves)))) true)
+        (else (move-member? m (cdr moves))))))
+
+(define legal-move? (lambda (m bd side) (move-member? m (moves-for bd side))))
+
+(define announce (lambda ()           ; show the board and whose turn it is
+  (begin (print-board the-board)
+         (write-string (if (= the-side 1) "White to move." "Black to move."))
+         (putc #\newline) nil)))
+
+; (move "e2e4") -- validate against the current board and side to move, then
+; commit it (updating the globals) and show the new position.  Illegal or
+; malformed input raises an error and leaves the game untouched.
+(define move (lambda (s)
+  (let ((m (parse-move s)))
+    (cond ((null? m)
+           (begin (write-string "bad move: expected coordinates like e2e4")
+                  (putc #\newline) (raise 'bad-move)))
+          ((not (legal-move? m the-board the-side))
+           (begin (write-string "illegal move for the side to move")
+                  (putc #\newline) (raise 'illegal-move)))
+          (else
+           (begin (set! the-board (make-move the-board (car m) (cdr m)))
+                  (set! the-side (- 0 the-side))
+                  (announce)))))))
+
+; (engine-move depth) -- let the engine pick and play for the side to move.
+(define engine-move (lambda (depth)
+  (let ((m (best-move the-board the-side depth)))
+    (if (null? m)
+        (begin (write-string "no legal moves for the side to move")
+               (putc #\newline) nil)
+        (begin (write-string "engine plays ") (print-move m) (putc #\newline)
+               (set! the-board (make-move the-board (car m) (cdr m)))
+               (set! the-side (- 0 the-side))
+               (announce))))))
+
+(define new-game (lambda ()           ; reset the game to the initial position
+  (begin (set! the-board start-board) (set! the-side 1) (announce))))
+
