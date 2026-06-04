@@ -28,7 +28,7 @@ SUITES  := $(wildcard tests/*.lisp)
 # Builtin-only smoke subset (no prelude): primitives, control flow, tail calls.
 CORE_SUITES := harness.lisp tests/core.lisp tests/control.lisp tests/tail.lisp tests/zz_results.lisp
 
-.PHONY: all run mandelbrot hanoi prng test test-core meta-eval debug edge-cases safe clean help
+.PHONY: all run mandelbrot hanoi prng chess test test-core meta-eval debug edge-cases safe clean help
 
 all: $(BUILD)/lisp.bin
 
@@ -58,6 +58,12 @@ hanoi: $(BUILD)/lisp.bin
 prng: $(BUILD)/lisp.bin
 	cat prng.lisp | $(SIM) $(BUILD)/lisp.bin
 
+# Minimax chess: two tactics puzzles then a short self-play opening. Slow -- it
+# is alpha-beta search in an interpreted Lisp on a simulated one-instruction
+# machine.
+chess: $(BUILD)/lisp.bin
+	cat chess.lisp | $(SIM) $(BUILD)/lisp.bin
+
 # Self-checking suite: harness + prelude + every tests/*.lisp (last line is the
 # failure count, which must be 0).
 test: $(BUILD)/lisp.bin $(SUITES) harness.lisp prelude.lisp
@@ -84,5 +90,5 @@ clean:
 	rm -rf $(BUILD)
 
 help:
-	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, hanoi, prng, debug, edge-cases, safe, clean"
+	@echo "Targets: all (default), run, test, meta-eval, mandelbrot, hanoi, prng, chess, debug, edge-cases, safe, clean"
 	@echo "Assemble lisp.s (data/repl/symbols/gc/primitives/evaluator/{macros,env,...}/reader/...)"
