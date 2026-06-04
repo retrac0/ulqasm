@@ -22,7 +22,8 @@ isl:
 nextns:
     enter
 nn_loop:
-    peek_ch rc
+    bge linepos, linelen, nn_fill  ; end of buffer (robust even if linebuf is
+    peek_ch rc                     ; stale after an empty EOF line -- see readline)
     bz rc, nn_fill
     beq rc, [' '], nn_adv          ; space
     beq rc, [';'], nn_skipeol      ; comment
@@ -49,10 +50,50 @@ nn_eof:
     deof, one, zero
     rets
 
+; nextns_list: like nextns, but used while reading the elements of a list. A
+; completely empty input line (linelen == 0) encountered before the closing ')'
+; terminates the list as UNCLOSED (deof = 1) instead of being skipped. This makes
+; a stray unclosed paren raise promptly -- so error recovery preserves the
+; following top-level forms -- while ordinary multi-line forms, whose
+; continuation lines are non-empty, still span lines. On a significant char:
+; rc = that character (not consumed), deof = 0. At EOF or an empty continuation
+; line: rc = 0, deof = 1 (the caller raises "unclosed list").
+nextns_list:
+    enter
+nnl_loop:
+    bge linepos, linelen, nnl_fill
+    peek_ch rc
+    bz rc, nnl_fill
+    beq rc, [' '], nnl_adv
+    beq rc, [';'], nnl_skipeol
+    deof, zero, zero
+    rets
+nnl_adv:
+    inc linepos
+    jmp nnl_loop
+nnl_skipeol:
+    bge linepos, linelen, nnl_fill
+    peek_ch rc
+    bz rc, nnl_fill
+    inc linepos
+    jmp nnl_skipeol
+nnl_fill:
+    bnz srcend, nnl_eof
+    call readline
+    bnz lineof, nnl_seteof
+    bz linelen, nnl_eof            ; empty continuation line: list boundary
+    linepos, zero, zero
+    jmp nnl_loop
+nnl_seteof:
+    srcend, one, zero
+nnl_eof:
+    rc, zero, zero
+    deof, one, zero
+    rets
+
 ; read_expr: parse one s-expression; rv = object.
 read_expr:
     enter
-    read_last_atom, zero, zero
     call nextns
     bnz deof, re_eof
     beq rc, ['('], re_list
@@ -99,32 +140,18 @@ re_eof:
     set pptr, [str_err_eof]
     jmp read_err
 ; read_list: parse list elements until ')' or end of input. rv = list object.
-; EOL before ')' after an atom element is unclosed; after a compound element,
-; refill via nextns so lists may span lines (e.g. multiline define in prelude).
+; nextns_list refills across non-empty lines (so lists may span lines, e.g. a
+; multiline define in the prelude) but treats an empty line or EOF before ')'
+; as an unclosed list.
 read_list:
     enter
-rl_top:
-    bge linepos, linelen, rl_eol_top
-    call nextns
-    jmp rl_after_top
-rl_eol_top:
-    call nextns
-    bnz deof, rl_endret
-    jmp rl_after_top
-rl_after_top:
+    call nextns_list
     bnz deof, rl_endret
     beq rc, [')'], rl_empty
     call read_expr
     push dstk, rv                  ; save element
-    bge linepos, linelen, rl_eol_elem
-    call nextns
+    call nextns_list
     bnz deof, rl_pop_err
-    jmp rl_after_elem
-rl_eol_elem:
-    bnz read_last_atom, rl_pop_err
-    call nextns
-    bnz deof, rl_pop_err
-rl_after_elem:
     beq rc, [')'], rl_one
     beq rc, ['.'], rl_dot
     call read_list                 ; rv = rest of list
@@ -146,15 +173,7 @@ rl_dot:
     inc linepos
     call read_expr                 ; rv = dotted tail
     push dstk, rv                  ; save tail
-    bge linepos, linelen, rl_dot_eol
-    call nextns
-    jmp rl_dot_close
-rl_dot_eol:
-    bnz read_last_atom, rl_dot_err
-    jmp rl_dot_err
-rl_dot_refill:
-    call nextns
-rl_dot_close:
+    call nextns_list
     bne rc, [')'], rl_dot_err
     inc linepos
     pop dstk, arg2                 ; arg2 = tail

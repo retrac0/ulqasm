@@ -144,7 +144,6 @@ roots_end:
 ; reader/printer depth limits (raw counters -- NOT in the GC root block)
 read_depth:  .word 0
 print_depth: .word 0
-read_last_atom: .word 0
 
 ; apply scratch (non-GC-root)
 ap_rest:  .word 0
