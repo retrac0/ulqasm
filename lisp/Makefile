@@ -74,7 +74,7 @@ chess-demo: $(BUILD)/lisp.bin
 
 # Self-checking suite: harness + prelude + every tests/*.lisp (last line is the
 # failure count, which must be 0).
-test: $(BUILD)/lisp.bin $(SUITES) harness.lisp prelude.lisp
+test: $(BUILD)/lisp.bin $(SUITES) harness.lisp prelude.lisp reader.lisp printer.lisp
 	sh run-tests.sh $(BUILD)/lisp.bin
 
 # Core builtins only (no prelude) -- smoke check for the bare REPL.

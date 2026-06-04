@@ -67,4 +67,10 @@
     DEF_OP sym_write,  ev_write
     DEF_OP sym_display,ev_write
     DEF_OP sym_eval,   ev_evalprim
+    DEF_OP sym_chars_to_symbol, ev_chars_to_symbol
+    DEF_OP sym_symbol_to_chars, ev_symbol_to_chars
+    DEF_OP sym_peek_char, ev_peek_char
+    DEF_OP sym_read_char, ev_read_char
+    DEF_OP sym_read_line, ev_read_line
+    DEF_OP sym_eof_objectq, ev_eof_objectq
     jmp ev_apply

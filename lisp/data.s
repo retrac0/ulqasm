@@ -63,6 +63,13 @@ sym_listq:    .word 0
 sym_not:      .word 0
 sym_putc:     .word 0
 sym_getc:     .word 0
+sym_chars_to_symbol: .word 0
+sym_symbol_to_chars: .word 0
+sym_peek_char: .word 0
+sym_read_char: .word 0
+sym_read_line: .word 0
+sym_eof_objectq: .word 0
+sym_eof:      .word 0
 sym_apply:    .word 0
 sym_write:    .word 0
 sym_display:  .word 0

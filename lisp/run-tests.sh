@@ -10,11 +10,11 @@
 # bugs once hid this way.) Pinning the pass count turns such a masked regression
 # into a hard failure. Bump EXPECTED_PASS when you add or remove assertions.
 set -e
-EXPECTED_PASS=235
+EXPECTED_PASS=285
 DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 SIM=${SIM:-$DIR/../sim/sim}
 BIN=${1:-$DIR/build/lisp.bin}
-out=$(cat "$DIR/harness.lisp" "$DIR/prelude.lisp" "$DIR"/tests/*.lisp | "$SIM" "$BIN")
+out=$(cat "$DIR/harness.lisp" "$DIR/prelude.lisp" "$DIR/reader.lisp" "$DIR/printer.lisp" "$DIR"/tests/*.lisp | "$SIM" "$BIN")
 printf '%s\n' "$out"
 last=$(printf '%s\n' "$out" | tail -n 1)
 test "$last" = "0" || { echo "tests: expected final line 0, got: $last" >&2; exit 1; }

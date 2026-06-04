@@ -62,6 +62,13 @@ init_syms:
     intern_sym sym_not,    s_not
     intern_sym sym_putc,   s_putc
     intern_sym sym_getc,   s_getc
+    intern_sym sym_chars_to_symbol, s_chars_to_symbol
+    intern_sym sym_symbol_to_chars, s_symbol_to_chars
+    intern_sym sym_peek_char, s_peek_char
+    intern_sym sym_read_char, s_read_char
+    intern_sym sym_read_line, s_read_line
+    intern_sym sym_eof_objectq, s_eof_objectq
+    intern_sym sym_eof,    s_eof
     intern_sym sym_apply,  s_apply
     intern_sym sym_write,  s_write
     intern_sym sym_display,s_display

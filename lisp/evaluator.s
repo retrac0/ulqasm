@@ -33,4 +33,5 @@
 %include "define.s"
 %include "apply.s"
 %include "io.s"
+%include "primio.s"
 %include "engine.s"
