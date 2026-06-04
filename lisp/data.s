@@ -141,6 +141,11 @@ case_mode: .word 0                  ; nonzero => cond_find matches case_key + ec
 cond_tv:  .word 0                   ; cond: value of a matched test (bodyless clause)
 roots_end:
 
+; reader/printer depth limits (raw counters -- NOT in the GC root block)
+read_depth:  .word 0
+print_depth: .word 0
+read_last_atom: .word 0
+
 ; apply scratch (non-GC-root)
 ap_rest:  .word 0
 ap_fix:   .word 0

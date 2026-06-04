@@ -24,6 +24,14 @@ cons:
     set pptr, [str_oom]
     jmp raise
 cons_do:
+    bncons arg1, cons_a1ok
+    fwv, arg1, zero
+    call valid_cons_tag
+cons_a1ok:
+    bncons arg2, cons_do_store
+    fwv, arg2, zero
+    call valid_cons_tag
+cons_do_store:
     mov consp, cons_free
     st consp, arg1
     inc consp

@@ -117,6 +117,7 @@ in_found:
     rv, iref, zero
     rets
 in_new:
+    call check_sym_arena
     iref, sym_free, zero
     srcp, nameptr, zero
 in_copy:

@@ -35,12 +35,15 @@ never-defined
 ((lambda (x) x) 1 2 3)
 ((lambda (x y) (cons x y)) 1)
 
-; --- Reader / input edge cases ------------------------------------------------
+; --- Reader errors (raise -> REPL, session continues) -----------------------
 
 ; Unclosed list at EOF
 (begin (quote (a b c)))
 
-; Unexpected close paren (consumed; REPL continues)
+; Unexpected close paren on its own line (error, then REPL continues)
 )
+
+; Session should still accept a final form:
+(+ 1 2)
 
 done

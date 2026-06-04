@@ -83,6 +83,22 @@ This yields the one discipline every routine must honour:
 
 `data.s` is split accordingly: the root block (genv, denv, cenv, arg1/arg2, rv,
 ex, rst, opp, …) versus raw locals (reader/printer/GC scratch, counters, flags).
+Depth counters (`read_depth`, `print_depth`) live **outside** the root block so
+the collector never treats them as object slots.
+
+### Safety helpers ([safety.s](safety.s))
+
+* **`valid_cons_tag`** — before storing cons arguments, verify the untagged
+  address lies in `[fromspace, heap_end)`.
+* **`check_sym_arena`** — `intern` rejects new symbols when `SYMLIST` or
+  `SYMARENA` would overflow.
+* **Printer depth** — `print_rec` increments `print_depth` (cap `PRINT_DEPTH_MAX`);
+  combined with `PRINT_BUDGET` this bounds cyclic and huge output without growing
+  the return stack on list spines (the spine walk in `po_loop` is iterative).
+* **Errors** — `read_err` and runtime faults both unwind via `raise` in
+  [repl.s](repl.s). Reader failures skip the rest of the current line; the eval
+  backtrace stack is cleared at the start of `raise`. With `LISP_SAFE=1`,
+  `raise` also prints the `at:` expression stack.
 
 ## 4. The evaluator: an explicit-control loop
 

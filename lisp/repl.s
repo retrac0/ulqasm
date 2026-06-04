@@ -63,14 +63,16 @@ pes_done:
 ; already-full stack, re-trigger stack_overflow, jmp back to raise, and loop
 ; forever. The backtrace stack (estk) is kept until after it is printed.
 raise:
+    estk_sp, zero, zero
     mov dstk, dstk_top
     mov rstk, rstk_top
     call puts
+%ifeq LISP_SAFE 1
     call print_expr_stack
+%endif
 %ifeq LISP_DEBUG 1
     call debug_raise_ctx
 %endif
-    estk_sp, zero, zero
     bz gstk, raise_plain
 raise_guard:
     call dispatch_signal

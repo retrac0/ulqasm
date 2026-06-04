@@ -86,6 +86,12 @@ str_err_sharp:       .strz "ERR: bad # syntax\n"
 str_err_dot:         .strz "ERR: bad dotted list\n"
 str_err_string:      .strz "ERR: unterminated string\n"
 str_err_char:        .strz "ERR: bad char literal\n"
+str_err_num_range:   .strz "ERR: number out of range\n"
+str_err_syms:        .strz "ERR: symbol table full\n"
+str_err_read_depth:  .strz "ERR: read nesting too deep\n"
+str_err_print_depth: .strz "ERR: print nesting too deep\n"
+str_err_line_long:   .strz "ERR: input line too long\n"
+str_err_backtrace:   .strz "ERR: expression backtrace full\n"
 
 ; character-literal names (#\space etc). Plain streq targets, not symbols.
 s_ch_space:     .strz "space"

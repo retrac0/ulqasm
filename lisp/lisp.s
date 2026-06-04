@@ -6,6 +6,7 @@
 ;   data.s        interpreter state, GC bookkeeping, constants, the GC root
 ;                 block, and reader/printer scratch cells   (.org 0x40)
 ;   types.s       the tag scheme as macros: type predicates + (de)constructors
+;   safety.s      bounds checks (heap tags, sym arena, print depth)
 ;   repl.s        program entry: arm the heap, intern symbols, read/eval/print
 ;                 loop                                       (.org 0x200)
 ;   symbols.s     symbol interning (init_syms, intern, streq)
@@ -143,6 +144,9 @@
 %ifndef LISP_DEBUG
 %define LISP_DEBUG 0
 %endif
+%ifndef LISP_SAFE
+%define LISP_SAFE 0
+%endif
 %define DSTACK_TOP 0x5FFFF
 %define RSTACK_TOP 0x7FFFF
 %define DSTACK_LO  0x40000
@@ -157,6 +161,13 @@
 ; environment) or pathologically large structures terminate with a trailing
 ; "..." rather than looping forever / overflowing the print recursion.
 %define PRINT_BUDGET 8192
+%define SYMLIST_MAX 0x1000
+%define SYMARENA_END 0x40000
+%define READ_DEPTH_MAX 512
+%define PRINT_DEPTH_MAX 512
+%define FIXNUM_MAX 0x1FFFFFFF
+%define FIXNUM_MAX_DIV10 0x03333333
+%define FIXNUM_MAX_DIV16 0x0FFFFFFF
 
 %include "../lib/core.s"
 %include "../lib/stack.s"
@@ -169,6 +180,7 @@
 
 %include "data.s"
 %include "types.s"
+%include "safety.s"
 %include "debug.s"
 %include "repl.s"
 %include "symbols.s"

@@ -57,7 +57,9 @@ literal `#x…`/`#X…` (optional `-`, digits `0-9a-fA-F`; e.g. `#xFF` → 255,
 (`#b`/`#o`/`#d` are accepted at runtime by `string->number`, not by the reader).
 
 **Limits:** token length ≤ **127**; input line ≤ **255** characters (excluding
-newline). Reader errors **halt** the program.
+newline); at most **4096** interned symbols (`SYMLIST` capacity). Decimal and
+Reader errors print `ERR: …` and return to the REPL
+(like runtime errors).
 
 ## Data types
 
@@ -263,7 +265,8 @@ already at the head of the frame).
 ## Errors
 
 Runtime errors print `ERR: …` and (under `LISP_SAFE=1`) an `at:` backtrace, then
-return to the REPL without printing a value. Reader errors halt.
+return to the REPL without printing a value. Reader errors use the same recovery
+path (the rest of the current input line is discarded).
 
 ## Memory
 

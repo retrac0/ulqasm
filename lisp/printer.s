@@ -35,6 +35,7 @@ pu_done:
 ; elided with a trailing "...".
 print_obj:
     enter
+    print_depth, zero, zero
     set print_left, [PRINT_BUDGET]
     call print_rec
     rets
@@ -45,6 +46,8 @@ print_obj:
 ; truncated rather than walked forever.
 print_rec:
     enter
+    inc print_depth
+    bgt print_depth, [PRINT_DEPTH_MAX], po_depth_err
     ble print_left, zero, po_trunc
     dec print_left
     bz pox, po_nil
@@ -52,10 +55,15 @@ print_rec:
     bfixc pox, po_fix              ; fixnum
     pptr, pox, zero                ; symbol: name address is the symbol
     call puts
+    dec print_depth
     rets
+po_depth_err:
+    set pptr, [str_err_print_depth]
+    jmp raise
 po_trunc:
     set pptr, [s_ellipsis]
     call puts
+    dec print_depth
     rets
 po_fix:
     sub pfv, pox, fixtag           ; 30-bit payload
@@ -66,10 +74,12 @@ po_fix:
     and pfv, pfv, mask30
 po_fix_mag:
     call put_uint
+    dec print_depth
     rets
 po_nil:
     set pptr, [s_nil]
     call puts
+    dec print_depth
     rets
 po_cons:
     set pchr, ['(']
@@ -110,4 +120,5 @@ po_elide:
 po_close:
     set pchr, [')']
     call putc
+    dec print_depth
     rets

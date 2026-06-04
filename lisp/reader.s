@@ -52,6 +52,7 @@ nn_eof:
 ; read_expr: parse one s-expression; rv = object.
 read_expr:
     enter
+    read_last_atom, zero, zero
     call nextns
     bnz deof, re_eof
     beq rc, ['('], re_list
@@ -97,17 +98,33 @@ re_rparen:
 re_eof:
     set pptr, [str_err_eof]
     jmp read_err
-
 ; read_list: parse list elements until ')' or end of input. rv = list object.
+; EOL before ')' after an atom element is unclosed; after a compound element,
+; refill via nextns so lists may span lines (e.g. multiline define in prelude).
 read_list:
     enter
+rl_top:
+    bge linepos, linelen, rl_eol_top
     call nextns
+    jmp rl_after_top
+rl_eol_top:
+    call nextns
+    bnz deof, rl_endret
+    jmp rl_after_top
+rl_after_top:
     bnz deof, rl_endret
     beq rc, [')'], rl_empty
     call read_expr
     push dstk, rv                  ; save element
+    bge linepos, linelen, rl_eol_elem
     call nextns
     bnz deof, rl_pop_err
+    jmp rl_after_elem
+rl_eol_elem:
+    bnz read_last_atom, rl_pop_err
+    call nextns
+    bnz deof, rl_pop_err
+rl_after_elem:
     beq rc, [')'], rl_one
     beq rc, ['.'], rl_dot
     call read_list                 ; rv = rest of list
@@ -129,7 +146,15 @@ rl_dot:
     inc linepos
     call read_expr                 ; rv = dotted tail
     push dstk, rv                  ; save tail
+    bge linepos, linelen, rl_dot_eol
     call nextns
+    jmp rl_dot_close
+rl_dot_eol:
+    bnz read_last_atom, rl_dot_err
+    jmp rl_dot_err
+rl_dot_refill:
+    call nextns
+rl_dot_close:
     bne rc, [')'], rl_dot_err
     inc linepos
     pop dstk, arg2                 ; arg2 = tail
@@ -457,8 +482,20 @@ reader_abort:
     linepos, linelen, zero
     rets
 
-; read_err: report a reader error and halt (pptr already set).
+; read_err: discard the rest of the current line, skip any following blank
+; lines (so a bad top-level form does not swallow the next real form), then
+; unwind to the REPL. At EOF, set srcend so the REPL exits cleanly.
 read_err:
-    call reader_abort
-    call puts
-    halt
+    linepos, linelen, zero
+    read_depth, zero, zero
+read_err_skip:
+    bnz srcend, raise
+    peek_ch rc
+    bnz rc, raise                  ; next non-blank line: leave it for repl_loop
+    call readline
+    bnz lineof, read_err_eof
+    linepos, zero, zero
+    jmp read_err_skip
+read_err_eof:
+    srcend, one, zero
+    jmp raise
