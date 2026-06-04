@@ -2,7 +2,7 @@
 #
 # Targets:
 #   make            assemble lisp.s into build/lisp.bin
-#   make run        assemble and start the REPL in the simulator
+#   make run        assemble, load the prelude, and start the REPL in the simulator
 #   make test       run the self-checking tests/*.lisp suites
 #   make meta-eval  run the metacircular evaluator demo
 #   make mandelbrot  render the Mandelbrot ASCII demo
@@ -28,7 +28,7 @@ SUITES  := $(wildcard tests/*.lisp)
 # Builtin-only smoke subset (no prelude): primitives, control flow, tail calls.
 CORE_SUITES := harness.lisp tests/core.lisp tests/control.lisp tests/tail.lisp tests/zz_results.lisp
 
-.PHONY: all run mandelbrot hanoi prng chess test test-core meta-eval debug edge-cases safe clean help
+.PHONY: all run mandelbrot hanoi prng chess chess-demo test test-core meta-eval debug edge-cases safe clean help
 
 all: $(BUILD)/lisp.bin
 
@@ -44,8 +44,11 @@ $(BUILD)/lisp-safe.bin: $(MODULES) $(LIB_ALL) | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-run: $(BUILD)/lisp.bin
-	$(SIM) $(BUILD)/lisp.bin
+# Interactive REPL with the prelude preloaded. `cat prelude.lisp -` streams the
+# library forms first (their defined names echo once at startup), then forwards
+# the terminal's stdin so the session stays interactive.
+run: $(BUILD)/lisp.bin prelude.lisp
+	cat prelude.lisp - | $(SIM) $(BUILD)/lisp.bin
 
 # Render the Mandelbrot set (takes a while -- it is fixed-point math in an
 # interpreted Lisp on a simulated one-instruction machine).
@@ -58,11 +61,16 @@ hanoi: $(BUILD)/lisp.bin
 prng: $(BUILD)/lisp.bin
 	cat prng.lisp | $(SIM) $(BUILD)/lisp.bin
 
-# Minimax chess: two tactics puzzles then a short self-play opening. Slow -- it
-# is alpha-beta search in an interpreted Lisp on a simulated one-instruction
-# machine.
+# Minimax chess. `chess` loads the engine library and then forwards your
+# terminal to the REPL, so you can play: (new-game), (move "e2e4"),
+# (engine-move 3), ...  `chess-demo` is the non-interactive showcase: two
+# tactics puzzles then a short self-play opening.  Slow either way -- it is
+# alpha-beta search in an interpreted Lisp on a simulated one-instruction machine.
 chess: $(BUILD)/lisp.bin
-	cat chess.lisp | $(SIM) $(BUILD)/lisp.bin
+	cat chess.lisp - | $(SIM) $(BUILD)/lisp.bin
+
+chess-demo: $(BUILD)/lisp.bin
+	{ cat chess.lisp; echo '(demo)'; } | $(SIM) $(BUILD)/lisp.bin
 
 # Self-checking suite: harness + prelude + every tests/*.lisp (last line is the
 # failure count, which must be 0).

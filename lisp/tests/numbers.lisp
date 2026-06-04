@@ -31,4 +31,15 @@
 (assert 'mod-neg (mod -20 3) -2)
 (assert 'wrap-mul (* 20000 20000) 400000000)
 
+; Regression: a variadic + / * fold of 3+ operands must keep its running total
+; across the evaluation of an operand that calls a user procedure -- whose own
+; arithmetic clobbers the na/nb/nr scratch registers. Before the fold spilled the
+; accumulator (as a tagged fixnum) around `call eval`, these returned garbage.
+(define thru (lambda (x) (if (> x -1) x x)))    ; identity that runs arithmetic
+(assert 'add-fold-usercall (+ (thru 100) (thru 200) (thru 300)) 600)
+(assert 'add-fold-usercall-first (+ (thru 50) 0 0) 50)
+(assert 'mul-fold-usercall (* (thru 2) (thru 3) (thru 4)) 24)
+(assert 'mul-fold-usercall-neg (* (thru 2) (thru -3) (thru 4)) -24)
+(assert 'add-fold-nested (+ (thru (+ 1 1)) (thru (* 2 5)) 100) 112)
+
 (test-end 'numbers)

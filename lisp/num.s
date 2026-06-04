@@ -76,26 +76,39 @@ ev_add_binary:
     add nr, na, nb
     tag_fixnum rv, nr
     ev_rets
+; The running total must survive `call eval`: an operand that calls a user
+; procedure runs arbitrary arithmetic, clobbering na/nb/nr. So we spill the
+; accumulator across the eval -- as a TAGGED fixnum, an immediate that the
+; collector never relocates, so it is safe on the data stack even if the
+; operand's own evaluation triggers a GC. Re-tagging each step also reduces the
+; total mod 2^30, which is exactly the defined wrap.
 ev_add_loop:
-    pop dstk, elst
+    pop dstk, elst                 ; elst = remaining operand list
     bz elst, ev_add_done
-    push dstk, elst
+    tag_fixnum rv, na              ; spill accumulator (clobbers na; restored below)
+    push dstk, rv                  ; [.., acc]
     arg1, elst, zero
-    call car
+    call cdr                       ; rest of the list (leaf call: elst survives)
+    push dstk, rv                  ; [.., acc, rest]
+    arg1, elst, zero
+    call car                       ; this operand's expression
     ex, rv, zero
-    call eval
+    call eval                      ; arbitrary; acc + rest stay valid roots on dstk
     arg1, rv, zero
     bnfix arg1, ev_numerr
     sub nb, arg1, fixtag
-    blt nb, fsign, ev_add_mag
+    blt nb, fsign, ev_add_acc
     sub nb, nb, fixtag
-ev_add_mag:
+ev_add_acc:
+    pop dstk, elst                 ; elst = rest  [.., acc]
+    pop dstk, arg1                 ; arg1 = spilled accumulator  [..]
+    sub na, arg1, fixtag
+    blt na, fsign, ev_add_sum
+    sub na, na, fixtag
+ev_add_sum:
     add nr, na, nb
     na, nr, zero
-    pop dstk, elst
-    arg1, elst, zero
-    call cdr
-    push dstk, rv
+    push dstk, elst                ; rest becomes the list for the next iteration
     jmp ev_add_loop
 ev_add_done:
     tag_fixnum rv, na
@@ -162,25 +175,35 @@ ev_mul_go:
 ev_mul_store:
     tag_fixnum rv, nr
     ev_rets
+; Same accumulator-across-eval hazard as ev_add_loop (see there): spill na as a
+; tagged fixnum around the operand's eval, then restore it before ev_mul_abs_arg,
+; which reads na as the signed running product.
 ev_mul_loop:
     pop dstk, elst
     bz elst, ev_mul_done
-    push dstk, elst
+    tag_fixnum rv, na              ; spill accumulator (GC-safe immediate)
+    push dstk, rv                  ; [.., acc]
+    arg1, elst, zero
+    call cdr
+    push dstk, rv                  ; [.., acc, rest]
     arg1, elst, zero
     call car
     ex, rv, zero
     call eval
-    arg1, rv, zero
-    call ev_mul_abs_arg
+    arg1, rv, zero                 ; this operand's value (ev_mul_abs_arg type-checks it)
+    pop dstk, elst                 ; elst = rest  [.., acc]
+    pop dstk, nr                   ; nr = spilled accumulator  [..]
+    sub na, nr, fixtag
+    blt na, fsign, ev_mul_have_acc
+    sub na, na, fixtag
+ev_mul_have_acc:
+    call ev_mul_abs_arg            ; reads arg1 (new) and na (acc); sets nb, msa, msb
     mul nr, na, nb
     beq msa, msb, ev_mul_acc
     neg nr, nr
 ev_mul_acc:
     na, nr, zero
-    pop dstk, elst
-    arg1, elst, zero
-    call cdr
-    push dstk, rv
+    push dstk, elst                ; rest for the next iteration
     jmp ev_mul_loop
 ev_mul_done:
     tag_fixnum rv, na
