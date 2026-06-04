@@ -16,6 +16,16 @@
 ULQAS ?= $(shell cd .. && cabal -v0 list-bin ulqas)
 SIM   ?= ../sim/sim
 
+# The asm reader handles only the bootstrap subset (lists, symbols, fixnums,
+# quote, comments); rich syntax (strings, #\ chars, #x hex, dotted pairs) is read
+# by the Lisp reader in reader.lisp. Entry points that feed rich syntax prepend
+# the bootstrap libraries (loaded under the asm reader) followed by
+# (use-lisp-reader), which flips the REPL to the Lisp reader for the rest of the
+# stream. $(LISP_READER) is that shell preamble; demos written in the bootstrap
+# subset (e.g. mandelbrot.lisp) do not need it.
+LISP_BOOT   := prelude.lisp reader.lisp printer.lisp
+LISP_READER  = cat $(LISP_BOOT); echo '(use-lisp-reader)';
+
 DEBUG_FLAGS :=
 SAFE_FLAGS  := -DLISP_SAFE=1
 
@@ -47,30 +57,30 @@ $(BUILD):
 # Interactive REPL with the prelude preloaded. `cat prelude.lisp -` streams the
 # library forms first (their defined names echo once at startup), then forwards
 # the terminal's stdin so the session stays interactive.
-run: $(BUILD)/lisp.bin prelude.lisp
-	cat prelude.lisp - | $(SIM) $(BUILD)/lisp.bin
+run: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat; } | $(SIM) $(BUILD)/lisp.bin
 
 # Render the Mandelbrot set (takes a while -- it is fixed-point math in an
 # interpreted Lisp on a simulated one-instruction machine).
 mandelbrot: $(BUILD)/lisp.bin
 	cat mandelbrot.lisp | $(SIM) $(BUILD)/lisp.bin
 
-hanoi: $(BUILD)/lisp.bin
-	cat hanoi.lisp | $(SIM) $(BUILD)/lisp.bin
+hanoi: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat hanoi.lisp; } | $(SIM) $(BUILD)/lisp.bin
 
-prng: $(BUILD)/lisp.bin
-	cat prng.lisp | $(SIM) $(BUILD)/lisp.bin
+prng: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat prng.lisp; } | $(SIM) $(BUILD)/lisp.bin
 
 # Minimax chess. `chess` loads the engine library and then forwards your
 # terminal to the REPL, so you can play: (new-game), (move "e2e4"),
 # (engine-move 3), ...  `chess-demo` is the non-interactive showcase: two
 # tactics puzzles then a short self-play opening.  Slow either way -- it is
 # alpha-beta search in an interpreted Lisp on a simulated one-instruction machine.
-chess: $(BUILD)/lisp.bin
-	cat chess.lisp - | $(SIM) $(BUILD)/lisp.bin
+chess: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat chess.lisp; cat; } | $(SIM) $(BUILD)/lisp.bin
 
-chess-demo: $(BUILD)/lisp.bin
-	{ cat chess.lisp; echo '(demo)'; } | $(SIM) $(BUILD)/lisp.bin
+chess-demo: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat chess.lisp; echo '(demo)'; } | $(SIM) $(BUILD)/lisp.bin
 
 # Self-checking suite: harness + prelude + every tests/*.lisp (last line is the
 # failure count, which must be 0).
@@ -89,15 +99,15 @@ meta-eval: $(BUILD)/lisp.bin
 # printer (symbols and lists only).  `metacircular` loads the program then
 # forwards your terminal to ITS read-eval-print loop; `metacircular-demo` is the
 # non-interactive showcase (sample object-level forms read by its own reader).
-metacircular: $(BUILD)/lisp.bin
-	cat metacircular.lisp - | $(SIM) $(BUILD)/lisp.bin
+metacircular: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat metacircular.lisp; cat; } | $(SIM) $(BUILD)/lisp.bin
 
-metacircular-demo: $(BUILD)/lisp.bin
-	{ cat metacircular.lisp metacircular-demo.in } | $(SIM) $(BUILD)/lisp.bin
+metacircular-demo: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat metacircular.lisp metacircular-demo.in; } | $(SIM) $(BUILD)/lisp.bin
 
 # Just the decimal-arithmetic exercise (demos/decimal.lisp ported to this meta-eval).
-metacircular-decimal: $(BUILD)/lisp.bin
-	cat metacircular.lisp metacircular-decimal.in - | $(SIM) $(BUILD)/lisp.bin
+metacircular-decimal: $(BUILD)/lisp.bin $(LISP_BOOT)
+	{ $(LISP_READER) cat metacircular.lisp metacircular-decimal.in; cat; } | $(SIM) $(BUILD)/lisp.bin
 
 debug: $(BUILD)/lisp-debug.bin
 	@echo "Built $(BUILD)/lisp-debug.bin (-DLISP_DEBUG=1)"

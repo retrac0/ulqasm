@@ -54,7 +54,8 @@ EVAL_UNARY1 ev_symbol_to_chars, do_symbol_to_chars
 
 ; do_symbol_to_chars: arg1 = symbol -> list in rv. The symbol value is the name
 ; address in the (immovable) arena, so it survives collection; the accumulator
-; lives in arg2 (a root) across each cons. Built tail-first, mirroring re_string.
+; lives in arg2 (a root) across each cons. Built tail-first (the string reader is
+; now in Lisp; see reader.lisp rdr-string).
 do_symbol_to_chars:
     enter
     bz arg1, dsc_nil               ; nil is not a symbol
@@ -141,3 +142,17 @@ EVAL_UNARY1 ev_eof_objectq, do_eof_objectq
 do_eof_objectq:
     beq arg1, sym_eof, do_true
     jmp do_false
+
+; ===========================================================================
+; REPL read-switch
+; ===========================================================================
+
+; (use-lisp-reader) -- latch lisp_reader_on so repl_loop reads each subsequent
+; form by evaluating (read) (the Lisp reader) instead of the asm read_expr. The
+; bootstrap libraries (harness/prelude/reader.lisp/printer.lisp) load first under
+; the asm reader; this marker, evaluated once after them, hands the rest of the
+; input stream (the rich-syntax test suites and user forms) to the Lisp reader.
+ev_use_lisp_reader:
+    lisp_reader_on, one, zero
+    rv, zero, zero
+    ev_rets

@@ -14,7 +14,9 @@ EXPECTED_PASS=285
 DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 SIM=${SIM:-$DIR/../sim/sim}
 BIN=${1:-$DIR/build/lisp.bin}
-out=$(cat "$DIR/harness.lisp" "$DIR/prelude.lisp" "$DIR/reader.lisp" "$DIR/printer.lisp" "$DIR"/tests/*.lisp | "$SIM" "$BIN")
+# The bootstrap libraries load under the asm reader; (use-lisp-reader) then hands
+# the rest of the stream (the rich-syntax suites) to the Lisp reader (reader.lisp).
+out=$({ cat "$DIR/harness.lisp" "$DIR/prelude.lisp" "$DIR/reader.lisp" "$DIR/printer.lisp"; echo '(use-lisp-reader)'; cat "$DIR"/tests/*.lisp; } | "$SIM" "$BIN")
 printf '%s\n' "$out"
 last=$(printf '%s\n' "$out" | tail -n 1)
 test "$last" = "0" || { echo "tests: expected final line 0, got: $last" >&2; exit 1; }

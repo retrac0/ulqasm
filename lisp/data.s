@@ -70,6 +70,8 @@ sym_read_char: .word 0
 sym_read_line: .word 0
 sym_eof_objectq: .word 0
 sym_eof:      .word 0
+sym_read:     .word 0             ; the user `read` symbol (for the REPL read-switch)
+sym_use_lisp_reader: .word 0
 sym_apply:    .word 0
 sym_write:    .word 0
 sym_display:  .word 0
@@ -180,6 +182,7 @@ nptr:    .word 0
 nameptr: .word 0
 srcend:  .word 0
 deof:    .word 0
+lisp_reader_on: .word 0           ; 1 after (use-lisp-reader): REPL reads via Lisp `read`
 nck:     .word 0                  ; number scan/parse cursor
 ncnt:    .word 0
 nchr:    .word 0

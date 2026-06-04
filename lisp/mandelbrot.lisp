@@ -7,13 +7,16 @@
 ; fixed point with scale S = 4096 (a value v represents the real number v/S).
 ; The escape-time loop is z <- z^2 + c, counting iterations until |z|^2 > 4 or
 ; the iteration cap is reached.  Output is drawn one character at a time with
-; `putc`, using character literals (#\@, #\space, ...) for the shading glyphs.
+; `putc`, using the bare ASCII codes (64 = '@', 32 = space, ...) for the glyphs.
 ;
 ; Performance notes (this is an interpreted Lisp on a simulated one-instruction
 ; machine): the fixed-point multiply is inlined as (/ (* a b) 4096) rather than
 ; called.  step/iter are defined before the render loop; iter is installed with
 ; set! so mutual recursion works with lexical closures.  Each (define ...) echoes
 ; its name; the picture follows the echoes.
+;
+; Written in the BOOTSTRAP reader subset (fixnum char codes, no #\ literals), so
+; it loads directly under the asm reader -- no Lisp reader needed.
 
 ; Evaluate A (for its side effects) then B, returning B.  Argument evaluation
 ; is left-to-right, so this is our sequencing primitive.
@@ -26,18 +29,17 @@
 
 (define yres 50)
 
-; Map an escape count to a shading character (denser = closer to the set).
-; Character literals (#\@, #\space, ...) read as their fixnum codes, so they pass
-; straight to putc -- no need for the bare ASCII numbers.
+; Map an escape count to a shading glyph's ASCII code (denser = closer to the
+; set); the code passes straight to putc.
 (define shade (lambda (n)
-  (cond ((= n maxiter) #\@)       ; in the set
-        ((< n 3) #\space)
-        ((< n 5) #\.)
-        ((< n 8) #\:)
-        ((< n 11) #\-)
-        ((< n 14) #\=)
-        ((< n 18) #\+)
-        (else #\%))))
+  (cond ((= n maxiter) 64)        ; '@' -- in the set
+        ((< n 3) 32)              ; ' '
+        ((< n 5) 46)              ; '.'
+        ((< n 8) 58)              ; ':'
+        ((< n 11) 45)             ; '-'
+        ((< n 14) 61)             ; '='
+        ((< n 18) 43)             ; '+'
+        (else 37))))              ; '%'
 
 ; Pixel -> complex-plane coordinate (scaled).  View: x in [-2.5, 1.0],
 ; y in [-1.15, 1.15], over 70 columns x 32 rows.
@@ -62,7 +64,7 @@
 
 ; Draw one row left to right, then a newline.
 (define drawcol (lambda (col cy)
-  (cond ((= col xres) (putc #\newline))
+  (cond ((= col xres) (putc 10))       ; newline
         (else (begin (putc (shade (iter 0 0 (cxat col) cy 0)))
                   (drawcol (+ col 1) cy))))))
 

@@ -73,4 +73,5 @@
     DEF_OP sym_read_char, ev_read_char
     DEF_OP sym_read_line, ev_read_line
     DEF_OP sym_eof_objectq, ev_eof_objectq
+    DEF_OP sym_use_lisp_reader, ev_use_lisp_reader
     jmp ev_apply

@@ -200,16 +200,16 @@
 ; so these build / consume ordinary lists.  string->number returns nil on a
 ; non-numeric (or empty) input, R7RS-style.
 ; ---------------------------------------------------------------------------
-(define digit->char (lambda (d)        ; 0..15 -> '0'..'9','a'..'f'
-  (cond ((< d 10) (+ d #\0))
-        (else (+ (- d 10) #\a)))))
+(define digit->char (lambda (d)        ; 0..15 -> '0'..'9','a'..'f' (48='0' 97='a')
+  (cond ((< d 10) (+ d 48))
+        (else (+ (- d 10) 97)))))
 (define n->s-digits (lambda (n radix acc)   ; n > 0; prepend least-significant digit
   (cond ((= n 0) acc)
         (else (n->s-digits (quotient n radix) radix
                            (cons (digit->char (mod n radix)) acc))))))
 (define n->s-radix (lambda (n radix)
-  (cond ((= n 0) (cons #\0 nil))
-        ((< n 0) (cons #\- (n->s-digits (- 0 n) radix nil)))
+  (cond ((= n 0) (cons 48 nil))                              ; 48='0'
+        ((< n 0) (cons 45 (n->s-digits (- 0 n) radix nil)))  ; 45='-'
         (else (n->s-digits n radix nil)))))
 ; number->string: (number->string n) is decimal; (number->string n radix) is
 ; base 2-16 (digits >9 are lowercase a-f), matching string->number's radix arg.
@@ -219,9 +219,9 @@
 
 ; char->digit: value of a digit char in [0,15] (handles a-f / A-F), else -1.
 (define char->digit (lambda (c)
-  (cond ((and (>= c #\0) (<= c #\9)) (- c #\0))
-        ((and (>= c #\a) (<= c #\f)) (+ 10 (- c #\a)))
-        ((and (>= c #\A) (<= c #\F)) (+ 10 (- c #\A)))
+  (cond ((and (>= c 48) (<= c 57)) (- c 48))           ; '0'..'9'
+        ((and (>= c 97) (<= c 102)) (+ 10 (- c 97)))   ; 'a'..'f'
+        ((and (>= c 65) (<= c 70)) (+ 10 (- c 65)))    ; 'A'..'F'
         (else -1))))
 (define s->n-digits? (lambda (s radix)   ; every char a valid digit < radix
   (cond ((null? s) true)
@@ -233,14 +233,14 @@
   (cond ((null? s) acc)
         (else (s->n-acc (cdr s) radix (+ (* acc radix) (char->digit (car s))))))))
 (define s->n-prefix-radix (lambda (c)    ; radix for a #<c> prefix char, else 0
-  (cond ((or (= c #\x) (= c #\X)) 16)
-        ((or (= c #\b) (= c #\B)) 2)
-        ((or (= c #\o) (= c #\O)) 8)
-        ((or (= c #\d) (= c #\D)) 10)
+  (cond ((or (= c 120) (= c 88)) 16)     ; x X
+        ((or (= c 98) (= c 66)) 2)       ; b B
+        ((or (= c 111) (= c 79)) 8)      ; o O
+        ((or (= c 100) (= c 68)) 10)     ; d D
         (else 0))))
 (define s->n-signed (lambda (s radix)    ; optional leading '-' then radix digits
   (cond ((null? s) nil)
-        ((= (car s) #\-)
+        ((= (car s) 45)                  ; '-'
          (if (and (pair? (cdr s)) (s->n-digits? (cdr s) radix))
              (- 0 (s->n-acc (cdr s) radix 0))
              nil))
@@ -249,7 +249,7 @@
 (define s->n-with-radix (lambda (s radix)
   (cond ((null? s) nil)
         ; an embedded #x/#b/#o/#d prefix overrides the radix argument
-        ((and (= (car s) #\#) (pair? (cdr s))
+        ((and (= (car s) 35) (pair? (cdr s))    ; '#'
               (> (s->n-prefix-radix (cadr s)) 0))
          (s->n-signed (cddr s) (s->n-prefix-radix (cadr s))))
         (else (s->n-signed s radix)))))

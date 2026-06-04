@@ -10,11 +10,23 @@ main:
     gstk, zero, zero
     dlim, zero, zero
 repl_loop:
-    call nextns                    ; skip whitespace/blank lines, refilling input
+    bnz lisp_reader_on, repl_lisp_read
+    call nextns                    ; bootstrap: asm reader skips ws/blank lines
     bnz deof, repl_quit            ; no more input
     cenv, genv, zero
-    call read_expr
+    call read_expr                 ; rv = next form
+    jmp repl_have_form
+repl_lisp_read:
+    cenv, genv, zero
+    arg1, sym_read, zero
+    arg2, zero, zero
+    call cons                      ; build the form (read)
     ex, rv, zero
+    call eval                      ; run the Lisp reader -> next datum / eof object
+    beq rv, sym_eof, repl_quit
+repl_have_form:
+    ex, rv, zero
+    cenv, genv, zero
     call eval
     pox, rv, zero
     call print_obj
