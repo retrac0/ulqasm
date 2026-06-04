@@ -50,7 +50,7 @@
 
 ; --- per-program data ----------------------------------------------------
 
-.org 0x40
+.org RAM_BASE + 0x40
 cmdch:    .word 0          ; current command character
 lit_colon:.word 58          ; ':' (not [0x3a] — address 0x3a is dstk)
 parg1:    .word 0          ; parsed argument #1
@@ -79,7 +79,7 @@ cm_nc:    .word 0          ; name char during prefix compare
 cm_pf:    .word 0          ; is_prefix result (1 = token is a prefix of name)
 aflag:    .word 0          ; is_alpha result during the token scan
 
-.org 0x80
+.org RAM_BASE + 0x80
 
 ; ========================================================================
 ;  Top-level loop

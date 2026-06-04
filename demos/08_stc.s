@@ -7,12 +7,12 @@
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
-.org 0x40
+.org RAM_BASE + 0x40
 a:      .word 0
 b:      .word 0
 sum:    .word 0
 
-.org 0x80
+.org RAM_BASE + 0x80
 main:
     push dstk, [5]
     push dstk, [7]

@@ -53,7 +53,7 @@ print_rec:
     bz pox, po_nil
     bcons pox, po_cons
     bfixc pox, po_fix              ; fixnum
-    pptr, pox, zero                ; symbol: name address is the symbol
+    add pptr, pox, ram_base        ; symbol value is an arena offset; +RAM_BASE -> name address
     call puts
     dec print_depth
     rets

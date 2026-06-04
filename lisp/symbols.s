@@ -104,12 +104,14 @@ init_syms:
     intern_sym sym_caar,   s_caar
     intern_sym sym_cdar,   s_cdar
     intern_sym sym_cdddr,  s_cdddr
-    usr_sym_min, sym_free, zero
+    sub usr_sym_min, sym_free, ram_base   ; offset form, to compare with symbol values
     bind_sym sym_true, sym_true
     rets
 
-; intern: look up the null-terminated string at mem[nameptr]; return its
-; address in `rv`, creating a new symbol if needed.
+; intern: look up the null-terminated string at mem[nameptr]; return the
+; interned symbol in `rv`, creating it if needed. The symbol's arena bookkeeping
+; (sym_free, SYMLIST entries, iref) is in physical addresses, but the returned
+; symbol VALUE is the arena offset (iref - RAM_BASE), keeping it below `fixtag`.
 intern:
     enter
     iidx, zero, zero
@@ -124,7 +126,7 @@ in_loop:
     inc iidx
     jmp in_loop
 in_found:
-    rv, iref, zero
+    sub rv, iref, ram_base
     rets
 in_new:
     call check_sym_arena
@@ -140,7 +142,7 @@ in_copy:
     add slptr, symlist_base, sym_count
     st slptr, iref
     inc sym_count
-    rv, iref, zero
+    sub rv, iref, ram_base
     rets
 
 ; streq: rv = 1 if the null-terminated strings at mem[sea] and mem[seb] are

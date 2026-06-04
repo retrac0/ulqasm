@@ -27,44 +27,43 @@
 ; user-defined pointer cell.
 ;
 ; Default stack regions (override either with %define before %include):
-;   dstk: top 0x10FFF, grows downward into 0x10000..0x10FFF (4 KW)
-;   rstk: top 0x11FFF, grows downward into 0x11000..0x11FFF (4 KW)
+;   dstk: top RAM_BASE+0x13FFFF, grows down into 0x120000..0x13FFFF (128 KW)
+;   rstk: top RAM_BASE+0x15FFFF, grows down into 0x140000..0x15FFFF (128 KW)
 ;
-; The defaults place rstk one page (0x1000 words) above dstk. The two
-; defaults are independent: if you override DSTACK_TOP, override RSTACK_TOP
-; too to preserve any specific spatial relationship. (The preprocessor's
-; %define substitution is single-pass, so RSTACK_TOP cannot derive its
-; default from DSTACK_TOP via an expression.)
+; The two defaults are independent: if you override DSTACK_TOP, override
+; RSTACK_TOP too to preserve any specific spatial relationship. (The
+; preprocessor's %define substitution is single-pass and does not re-expand a
+; define's body, so these are spelled as absolute literals rather than
+; RAM_BASE+offset.)
 ;
-; core.s's `sp` at 0x400..0x7FF is independent; STC programs typically
-; ignore it.
+; core.s's leaf `sp` (region 0x100000..0x11FFFF) is independent; STC programs
+; typically ignore it.
 ;
 ; The high default addresses keep the stacks well clear of any reasonable
-; monitor / loaded-program footprint at low addresses, even with libraries
-; pulled in via subs.s.
+; monitor / loaded-program footprint, even with libraries pulled in via subs.s.
 
 %ifndef DSTACK_TOP
-%define DSTACK_TOP 0x10FFF
+%define DSTACK_TOP 0x4013FFFF
 %endif
 
 %ifndef RSTACK_TOP
-%define RSTACK_TOP 0x11FFF
+%define RSTACK_TOP 0x4015FFFF
 %endif
 
 ; Stack pointer cells live in the gap reserved by core.s immediately above
 ; its runtime data.
-.org 0x25
+.org 0x40000000 + 0x25
 dstk:   .word DSTACK_TOP
 rstk:   .word RSTACK_TOP
 
 ; Scratch cells for the Forth-style stack words. Placed in the
 ; "future routine scratch" region reserved by core.s (0x38..0x3F).
-.org 0x38
+.org 0x40000000 + 0x38
 stk_t0: .word 0
 stk_t1: .word 0
 stk_t2: .word 0
 
-.org 0x80
+.org 0x40000000 + 0x80
 
 ; --- generic stack ops (work with any pointer cell) ---
 

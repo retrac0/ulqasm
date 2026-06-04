@@ -13,14 +13,14 @@
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
-.org 0x40
+.org RAM_BASE + 0x40
 n:      .word 0
 t:      .word 0
 r1:     .word 0
 r2:     .word 0
 result: .word 0
 
-.org 0x80
+.org RAM_BASE + 0x80
 main:
     push dstk, [10]
     call fib

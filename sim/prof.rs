@@ -1,101 +1,152 @@
 // prof.rs — profiling OISC-32 simulator.
 //
-// Same semantics as sim.rs but: flat Vec memory (fast), a per-PC execution
-// histogram, and a total cycle count. Writes the histogram to a file
+// Same memory map and semantics as sim.rs (ROM / RAM / IO with a 16550-like
+// UART) but: a per-PC execution histogram and a total cycle count. UART input
+// is the whole of stdin, read up front. Writes the histogram to a file
 // (--hist PATH, default prof.hist) as "pc count" lines for nonzero buckets.
 //
 // Build: rustc -C opt-level=3 prof.rs -o prof
 
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::process;
 
-const HALT_ADDR: i32 = -1i32;
-const UART_CHAR_OUT_ADDR: i32 = -6i32;
-const UART_OUT_READY_ADDR: i32 = -5i32;
-const UART_CHAR_IN_ADDR: i32 = -4i32;
-const UART_IN_READY_ADDR: i32 = -3i32;
+const ROM_BASE: u32 = 0x0000_0000;
+const ROM_WORDS: usize = 0x10_0000;
+const RAM_BASE: u32 = 0x4000_0000;
+const RAM_WORDS: usize = 0x40_0000;
+const IO_BASE: u32 = 0x8000_0000;
+
+const HALT_ADDR: u32 = 0x8000_0000;
+const UART_BASE: u32 = 0x8000_1000;
+const UART_NREGS: u32 = 8;
+const UART_RBR_THR: u32 = 0;
+const UART_LSR: u32 = 5;
+const LSR_DR: i32 = 0x01;
+const LSR_THRE: i32 = 0x20;
+const LSR_TEMT: i32 = 0x40;
+
+enum Region {
+    Rom(usize),
+    Ram(usize),
+    Io(u32),
+    Unmapped,
+}
+
+#[inline(always)]
+fn decode(addr: u32) -> Region {
+    if (addr - ROM_BASE) < ROM_WORDS as u32 {
+        Region::Rom((addr - ROM_BASE) as usize)
+    } else if addr >= RAM_BASE && (addr - RAM_BASE) < RAM_WORDS as u32 {
+        Region::Ram((addr - RAM_BASE) as usize)
+    } else if addr >= IO_BASE {
+        Region::Io(addr)
+    } else {
+        Region::Unmapped
+    }
+}
 
 struct Sim {
-    mem: Vec<i32>,
-    pc: i32,
+    rom: Vec<i32>,
+    ram: Vec<i32>,
+    uart_regs: [i32; UART_NREGS as usize],
+    pc: u32,
     cycles: u64,
     max_cycles: u64,
-    hist: Vec<u64>,
+    hist: HashMap<u32, u64>,
     input: Vec<u8>,
     in_pos: usize,
 }
 
 impl Sim {
-    fn new(words: Vec<i32>, max_cycles: u64, input: Vec<u8>) -> Self {
-        // Generous flat space; addresses used by lisp fit under 0x100000.
-        let mut mem = vec![0i32; 0x100000];
-        for (i, w) in words.into_iter().enumerate() {
-            mem[i] = w;
-        }
+    fn new(rom_image: Vec<i32>, max_cycles: u64, input: Vec<u8>) -> Self {
+        let mut rom = vec![0i32; ROM_WORDS];
+        let n = rom_image.len().min(ROM_WORDS);
+        rom[..n].copy_from_slice(&rom_image[..n]);
         Sim {
-            mem,
+            rom,
+            ram: vec![0i32; RAM_WORDS],
+            uart_regs: [0i32; UART_NREGS as usize],
             pc: 0,
             cycles: 0,
             max_cycles,
-            hist: vec![0u64; 0x4000],
+            hist: HashMap::new(),
             input,
             in_pos: 0,
         }
     }
 
     #[inline(always)]
-    fn rd_mem(&self, addr: i32) -> i32 {
-        let a = addr as usize;
-        if a < self.mem.len() {
-            unsafe { *self.mem.get_unchecked(a) }
+    fn rd_mem(&self, addr: u32) -> i32 {
+        match decode(addr) {
+            Region::Rom(i) => unsafe { *self.rom.get_unchecked(i) },
+            Region::Ram(i) => unsafe { *self.ram.get_unchecked(i) },
+            _ => 0,
+        }
+    }
+
+    #[inline(always)]
+    fn rd_operand(&mut self, addr: u32) -> i32 {
+        match decode(addr) {
+            Region::Rom(i) => unsafe { *self.rom.get_unchecked(i) },
+            Region::Ram(i) => unsafe { *self.ram.get_unchecked(i) },
+            Region::Io(a) => self.io_read(a),
+            Region::Unmapped => 0,
+        }
+    }
+
+    #[inline(always)]
+    fn io_read(&mut self, addr: u32) -> i32 {
+        if addr >= UART_BASE && (addr - UART_BASE) < UART_NREGS {
+            match addr - UART_BASE {
+                UART_RBR_THR => {
+                    if self.in_pos < self.input.len() {
+                        let b = self.input[self.in_pos];
+                        self.in_pos += 1;
+                        b as i32
+                    } else {
+                        0
+                    }
+                }
+                UART_LSR => {
+                    let dr = if self.in_pos < self.input.len() {
+                        LSR_DR
+                    } else {
+                        0
+                    };
+                    LSR_THRE | LSR_TEMT | dr
+                }
+                off => self.uart_regs[off as usize],
+            }
         } else {
             0
         }
     }
 
     #[inline(always)]
-    fn rd_operand(&mut self, addr: i32) -> i32 {
-        match addr {
-            UART_CHAR_OUT_ADDR => 0,
-            UART_OUT_READY_ADDR => 1,
-            UART_CHAR_IN_ADDR => {
-                if self.in_pos < self.input.len() {
-                    let b = self.input[self.in_pos];
-                    self.in_pos += 1;
-                    b as i32
-                } else {
-                    0
-                }
-            }
-            UART_IN_READY_ADDR => {
-                if self.in_pos < self.input.len() {
-                    1
-                } else {
-                    0
-                }
-            }
-            _ => self.rd_mem(addr),
+    fn wr(&mut self, addr: u32, val: i32) {
+        match decode(addr) {
+            Region::Ram(i) => unsafe {
+                *self.ram.get_unchecked_mut(i) = val;
+            },
+            Region::Rom(_) => {}
+            Region::Io(a) => self.io_write(a, val),
+            Region::Unmapped => {}
         }
     }
 
     #[inline(always)]
-    fn wr(&mut self, addr: i32, val: i32) {
-        match addr {
-            UART_CHAR_OUT_ADDR => {
-                let b = val as u8;
-                let mut out = io::stdout();
-                let _ = out.write_all(&[b]);
-            }
-            UART_OUT_READY_ADDR | UART_CHAR_IN_ADDR | UART_IN_READY_ADDR => {}
-            _ => {
-                let a = addr as usize;
-                if a < self.mem.len() {
-                    unsafe {
-                        *self.mem.get_unchecked_mut(a) = val;
-                    }
+    fn io_write(&mut self, addr: u32, val: i32) {
+        if addr >= UART_BASE && (addr - UART_BASE) < UART_NREGS {
+            match addr - UART_BASE {
+                UART_RBR_THR => {
+                    let mut out = io::stdout();
+                    let _ = out.write_all(&[val as u8]);
                 }
+                UART_LSR => {}
+                off => self.uart_regs[off as usize] = val,
             }
         }
     }
@@ -106,20 +157,15 @@ impl Sim {
                 return false;
             }
             let pc = self.pc;
-            let d = self.rd_mem(pc);
+            let d = self.rd_mem(pc) as u32;
             if d == HALT_ADDR {
                 return true;
             }
-            let a = self.rd_mem(pc + 1);
-            let b = self.rd_mem(pc + 2);
-            let n = self.rd_mem(pc + 3);
+            let a = self.rd_mem(pc.wrapping_add(1)) as u32;
+            let b = self.rd_mem(pc.wrapping_add(2)) as u32;
+            let n = self.rd_mem(pc.wrapping_add(3)) as u32;
 
-            let pcu = pc as usize;
-            if pcu < self.hist.len() {
-                unsafe {
-                    *self.hist.get_unchecked_mut(pcu) += 1;
-                }
-            }
+            *self.hist.entry(pc).or_insert(0) += 1;
 
             let va = self.rd_operand(a);
             let vb = self.rd_operand(b);
@@ -132,11 +178,11 @@ impl Sim {
     }
 
     fn write_hist(&self, path: &str) {
+        let mut keys: Vec<u32> = self.hist.keys().copied().collect();
+        keys.sort_unstable();
         let mut s = String::new();
-        for (pc, &c) in self.hist.iter().enumerate() {
-            if c > 0 {
-                s.push_str(&format!("{} {}\n", pc, c));
-            }
+        for pc in keys {
+            s.push_str(&format!("{} {}\n", pc, self.hist[&pc]));
         }
         let _ = fs::write(path, s);
     }
@@ -182,7 +228,7 @@ fn main() {
     }
 
     let filename = filename.unwrap_or_else(|| {
-        eprintln!("usage: prof <binary.bin> [--maxcycles N] [--hist PATH]");
+        eprintln!("usage: prof <rom.bin> [--maxcycles N] [--hist PATH]");
         process::exit(1);
     });
 

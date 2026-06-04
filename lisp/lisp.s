@@ -147,10 +147,13 @@
 %ifndef LISP_SAFE
 %define LISP_SAFE 0
 %endif
-%define DSTACK_TOP 0x5FFFF
-%define RSTACK_TOP 0x7FFFF
-%define DSTACK_LO  0x40000
-%define RSTACK_LO  0x60000
+; All memory regions are RAM-relative (RAM_BASE = 0x40000000). Spelled as
+; absolute literals because %define substitution does not re-expand a define's
+; body. See the memory map in the lisp.s header / ISA.md.
+%define DSTACK_TOP 0x4013FFFF       ; dstk top (0x120000..0x13FFFF, 128 KW)
+%define RSTACK_TOP 0x4015FFFF       ; rstk top (0x140000..0x15FFFF, 128 KW)
+%define DSTACK_LO  0x40120000
+%define RSTACK_LO  0x40140000
 %define STACK_CHECK 1
 %define NAMEBUF_MAX 127
 %define ESTK_MAX 1024
@@ -162,7 +165,7 @@
 ; "..." rather than looping forever / overflowing the print recursion.
 %define PRINT_BUDGET 8192
 %define SYMLIST_MAX 0x1000
-%define SYMARENA_END 0x40000
+%define SYMARENA_END 0x401A0000       ; arena ends where the heap begins
 %define READ_DEPTH_MAX 512
 %define PRINT_DEPTH_MAX 512
 %define FIXNUM_MAX 0x1FFFFFFF
@@ -172,11 +175,11 @@
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
-%define SYMLIST    0x8000
-%define SYMARENA   0x9000
-%define SEMISPACE0 0x80000
-%define SEMISPACE1 0xC0000
-%define SEMISIZE   0x40000
+%define SYMLIST    0x40160000        ; interned-symbol address array (8 KW)
+%define SYMARENA   0x40162000        ; symbol name storage (~248 KW)
+%define SEMISPACE0 0x401A0000        ; heap semispace 0 (SEMISIZE words)
+%define SEMISPACE1 0x402D0000        ; heap semispace 1
+%define SEMISIZE   0x130000          ; ~1.19 MW per semispace (SEMISPACE1+SEMISIZE = RAM ceiling)
 
 %include "data.s"
 %include "types.s"

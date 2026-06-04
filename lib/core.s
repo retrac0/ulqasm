@@ -5,10 +5,17 @@
 ;     branch to N when mem[A] <= mem[B]   (zero result OR borrow)
 ;     else pc += 4
 ;
-; Conventions assumed by the demos and library:
-;     0x00..0x3F   runtime cells (scratch, sp, library helpers, scratch)
-;     0x40..0x7F   per-program data (each demo defines its own cells)
-;     0x80..       code (universal; per-program and library routines)
+; Conventions assumed by the demos and library (all relative to RAM_BASE, the
+; base of RAM on the ROM/RAM/IO machine -- see the memory map in ISA.md):
+;     RAM_BASE+0x00..0x3F   runtime cells (scratch, sp, library helpers)
+;     RAM_BASE+0x40..0x7F   per-program data (each demo defines its own cells)
+;     RAM_BASE+0x80..       code (universal; per-program and library routines)
+;     RAM_BASE+0x100000..   leaf data stack (sp), STC stacks, then (for Lisp)
+;                           symbol table and heap -- see the per-program maps.
+;
+; The program is assembled to run at RAM_BASE. On the real machine the ROM boot
+; stub (rom/boot.s) copies this image into RAM and jumps to RAM_BASE, where the
+; `zero: .word 0,0,0,main` trampoline below branches to `main`.
 ;
 ; Macro style: strict three-address `op dst, a, b` for binary ops,
 ;              two-address `op dst, src` for unary ops,
@@ -16,23 +23,35 @@
 ; Exception:  `inc D` / `dec D` stay 1-argument (in-place) -- the 2-arg
 ;             form would double their cost from 1 to 2 ULQ instructions.
 
-%define UART 0xFFFFFFFA
-%define UART_IN 0xFFFFFFFC
-%define HALT 0xFFFFFFFF
+%define RAM_BASE 0x40000000
 
-; --- Runtime data: boot trampoline at addr 0, then runtime cells ---
+; --- Memory-mapped IO (the IO page at 0x80000000) ---
+; 16550-like UART at 0x80001000. THR (transmit) and RBR (receive) share the
+; data register at offset 0; LSR is at offset 5. The simulator keeps THRE/TEMT
+; (transmit-empty) always set, so a direct THR write is always accepted, and a
+; RBR read blocks until a byte arrives, returning 0 at EOF -- matching the
+; library's existing "write to send, read to receive, 0 == EOF" contract.
+%define UART     0x80001000        ; THR: write low byte to transmit
+%define UART_IN  0x80001000        ; RBR: read receives the next byte (0 at EOF)
+%define UART_LSR 0x80001005        ; line status: bit0 DR (rx ready), bit5 THRE
+%define LSR_DR   0x01
+%define LSR_THRE 0x20
+%define HALT     0x80000000        ; write D=HALT to terminate
+
+; --- Runtime data: boot trampoline at RAM_BASE, then runtime cells ---
 ;
-; The simulator starts execution at pc=0. The first 4 words are the `zero`
-; cell and a boot instruction [D=0, A=0, B=0, N=main]. Demos must define `main`.
+; Execution enters at RAM_BASE (via the ROM boot stub). The first 4 words are
+; the `zero` cell and a boot instruction [D=0, A=0, B=0, N=main]; mem[zero] reads
+; 0 and the instruction unconditionally branches to `main`. Demos define `main`.
 
-.org 0
+.org RAM_BASE
 zero:   .word 0, 0, 0, main
 neg1:   .word 0xFFFFFFFF
 one:    .word 1
 tmp1:   .word 0
 tmp2:   .word 0
 ra:     .word 0
-sp:     .word 0x7FF
+sp:     .word RAM_BASE + 0x11FFFF    ; leaf data stack top (region 0x100000..0x11FFFF, grows down)
 lib_ascii_0:    .word '0'
 lib_ascii_space:.word 32
 lib_ascii_lf:   .word 10
@@ -54,7 +73,7 @@ padr:   .word 0
 ; lib/stack.s also claims 0x38..0x3A (stk_t0..stk_t2) from the reserved
 ; future-scratch region below.
 ; Skip 0x25/0x26 here so stack.s's .org lands at the expected place.
-.org 0x27
+.org RAM_BASE + 0x27
 sign_bias: .word 0x80000000     ; for signed-compare / signed-branch bias trick
 tmps:      .word 0              ; scratch for multi-instr inline macros
                                 ; (kept separate from tmp1/tmp2, which several
@@ -85,7 +104,7 @@ lsra:   .word 0                 ; saved ra (lshr / lsar)
 ; 0x3B..0x3F reserved for future routine scratch.
 
 ; --- code section -----------------------------------------------------------
-.org 0x80
+.org RAM_BASE + 0x80
 
 ; ===========================================================================
 ; Section 1: Single-instruction primitives (1 ULQ instr each)

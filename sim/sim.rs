@@ -1,16 +1,25 @@
-// sim.rs — OISC-32 simulator
+// sim.rs — OISC-32 simulator with a ROM / RAM / IO memory map.
 //
 // Machine: mem[d] = mem[a] - mem[b]; if mem[a] <= mem[b] (zero or borrow): pc = n else: pc += 4
-// All addresses are 32-bit values.
+// All addresses are 32-bit values, decoded as unsigned (u32).
 //
-// MMIO (top of 32-bit address space):
-//   0xFFFFFFFF : halt        — write D=halt to terminate cleanly
-//   0xFFFFFFFA : char out    — write low byte to stdout
-//   0xFFFFFFFB : out ready   — read returns 1 (stdout always ready)
-//   0xFFFFFFFC : char in     — read consumes & returns next stdin byte (blocking)
-//   0xFFFFFFFD : in ready    — read returns 1 if stdin has a byte, else 0
+// Memory map (word-addressed — each address selects one 32-bit word):
+//   ROM : 0x0000_0000 .. 0x000F_FFFF   1 megaword, read-only (writes ignored)
+//   RAM : 0x4000_0000 .. 0x403F_FFFF   4 megaword, read-write
+//   IO  : 0x8000_0000 ..               device page
 //
-// Usage: sim <binary.bin> [--maxcycles N] [--dump] [--trace] [--trace-limit N]
+// IO devices:
+//   0x8000_0000 : halt        — write D=halt to terminate cleanly
+//   0x8000_1000 : 16550-like UART (functional subset), word-offset registers:
+//       +0 THR (write) / RBR (read)    transmit / receive data
+//       +1 IER   +2 IIR/FCR   +3 LCR   +4 MCR   +6 MSR   +7 SCR  (inert)
+//       +5 LSR (read): bit0 DR (rx byte ready), bit5 THRE, bit6 TEMT
+//          (THRE/TEMT are always set — the simulated transmitter never stalls)
+//
+// On reset pc = 0, so execution begins in ROM. The ROM boot stub copies its
+// payload into RAM and jumps there.
+//
+// Usage: sim <rom.bin> [--maxcycles N] [--dump] [--trace] [--trace-limit N]
 //
 // Build: make -C sim   (rustc -C opt-level=3 sim.rs -o sim)
 
@@ -19,26 +28,58 @@ use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::process;
 
-const HALT_ADDR: i32 = -1i32; // 0xFFFFFFFF
-const UART_CHAR_OUT_ADDR: i32 = -6i32; // 0xFFFFFFFA
-const UART_OUT_READY_ADDR: i32 = -5i32; // 0xFFFFFFFB
-const UART_CHAR_IN_ADDR: i32 = -4i32; // 0xFFFFFFFC
-const UART_IN_READY_ADDR: i32 = -3i32; // 0xFFFFFFFD
+// --- memory map (word addresses) ---
+const ROM_BASE: u32 = 0x0000_0000;
+const ROM_WORDS: usize = 0x10_0000; // 1 MW
+const RAM_BASE: u32 = 0x4000_0000;
+const RAM_WORDS: usize = 0x40_0000; // 4 MW
+const IO_BASE: u32 = 0x8000_0000;
 
-// Initial flat-memory size in words (grows on demand for higher writes). The
-// Lisp interpreter's map tops out at 0xFFFFF, so this covers it without growth.
-const INIT_MEM_WORDS: usize = 0x100000;
+// --- IO registers ---
+const HALT_ADDR: u32 = 0x8000_0000;
+const UART_BASE: u32 = 0x8000_1000;
+const UART_NREGS: u32 = 8;
+// 16550 register offsets.
+const UART_RBR_THR: u32 = 0; // read: RBR (rx), write: THR (tx)
+const UART_LSR: u32 = 5; // line status register
+// LSR bits.
+const LSR_DR: i32 = 0x01; // data ready (rx byte available)
+const LSR_THRE: i32 = 0x20; // transmit holding register empty
+const LSR_TEMT: i32 = 0x40; // transmitter empty
+
+enum Region {
+    Rom(usize),
+    Ram(usize),
+    Io(u32),
+    Unmapped,
+}
+
+#[inline(always)]
+fn decode(addr: u32) -> Region {
+    if addr >= ROM_BASE && (addr - ROM_BASE) < ROM_WORDS as u32 {
+        Region::Rom((addr - ROM_BASE) as usize)
+    } else if addr >= RAM_BASE && (addr - RAM_BASE) < RAM_WORDS as u32 {
+        Region::Ram((addr - RAM_BASE) as usize)
+    } else if addr >= IO_BASE {
+        Region::Io(addr)
+    } else {
+        Region::Unmapped
+    }
+}
 
 struct Sim {
-    // Flat word-addressed memory. Index == address for all non-negative
-    // addresses; the four negative (MMIO) addresses are handled specially in
-    // rd_operand/wr and never touch this Vec. A flat Vec replaces the old
-    // HashMap<i32,i32>: it removes a hash per access (~7 per instruction),
-    // which dominated wall-clock time.
-    mem: Vec<i32>,
-    pc: i32,
+    // Two flat backing stores, indexed by (addr - base). The IO page is decoded
+    // procedurally. A flat Vec per region keeps the per-access cost to one
+    // bounds-checked index, which dominates wall-clock time in the hot loop.
+    rom: Vec<i32>,
+    ram: Vec<i32>,
+    // 16550 register file for the inert registers (IER/FCR/LCR/MCR/MSR/SCR);
+    // RBR/THR and LSR are handled specially.
+    uart_regs: [i32; UART_NREGS as usize],
+    pc: u32,
     cycles: u64,
     max_cycles: u64,
+    rom_writes: u64, // count of (ignored) writes into the ROM window
     trace: bool,
     trace_limit: Option<u64>,
     trace_count: u64,
@@ -51,14 +92,25 @@ struct Sim {
 }
 
 impl Sim {
-    fn new(words: Vec<i32>, max_cycles: u64, trace: bool, trace_limit: Option<u64>) -> Self {
-        let mut mem = vec![0i32; INIT_MEM_WORDS.max(words.len())];
-        mem[..words.len()].copy_from_slice(&words);
+    fn new(rom_image: Vec<i32>, max_cycles: u64, trace: bool, trace_limit: Option<u64>) -> Self {
+        let mut rom = vec![0i32; ROM_WORDS];
+        let n = rom_image.len().min(ROM_WORDS);
+        rom[..n].copy_from_slice(&rom_image[..n]);
+        if rom_image.len() > ROM_WORDS {
+            eprintln!(
+                "sim: warning: ROM image is {} words; truncated to {} (ROM size)",
+                rom_image.len(),
+                ROM_WORDS
+            );
+        }
         Sim {
-            mem,
+            rom,
+            ram: vec![0i32; RAM_WORDS],
+            uart_regs: [0i32; UART_NREGS as usize],
             pc: 0,
             cycles: 0,
             max_cycles,
+            rom_writes: 0,
             trace,
             trace_limit,
             trace_count: 0,
@@ -67,66 +119,80 @@ impl Sim {
         }
     }
 
+    // Plain memory read (no IO side effects). Used for instruction fetch and for
+    // the D field. Unmapped / IO addresses read as 0 here; operand reads that
+    // need device input go through rd_operand.
     #[inline(always)]
-    fn rd_mem(&self, addr: i32) -> i32 {
-        let a = addr as usize;
-        // Non-negative in-range addresses hit the flat array. Out-of-range
-        // (including all negative MMIO addresses) read as 0, matching the old
-        // HashMap default. MMIO reads go through rd_operand, not here.
-        if a < self.mem.len() {
-            unsafe { *self.mem.get_unchecked(a) }
+    fn rd_mem(&self, addr: u32) -> i32 {
+        match decode(addr) {
+            Region::Rom(i) => unsafe { *self.rom.get_unchecked(i) },
+            Region::Ram(i) => unsafe { *self.ram.get_unchecked(i) },
+            _ => 0,
+        }
+    }
+
+    // Operand read: like rd_mem but with UART receive side effects.
+    #[inline(always)]
+    fn rd_operand(&mut self, addr: u32) -> i32 {
+        match decode(addr) {
+            Region::Rom(i) => unsafe { *self.rom.get_unchecked(i) },
+            Region::Ram(i) => unsafe { *self.ram.get_unchecked(i) },
+            Region::Io(a) => self.io_read(a),
+            Region::Unmapped => 0,
+        }
+    }
+
+    #[inline(always)]
+    fn io_read(&mut self, addr: u32) -> i32 {
+        if addr >= UART_BASE && (addr - UART_BASE) < UART_NREGS {
+            match addr - UART_BASE {
+                UART_RBR_THR => {
+                    // Flush pending output so prompts appear before we block.
+                    let _ = self.out.flush();
+                    read_stdin_byte() as i32
+                }
+                UART_LSR => {
+                    let dr = if stdin_has_byte() { LSR_DR } else { 0 };
+                    LSR_THRE | LSR_TEMT | dr
+                }
+                off => self.uart_regs[off as usize],
+            }
         } else {
             0
         }
     }
 
     #[inline(always)]
-    fn rd_operand(&mut self, addr: i32) -> i32 {
-        // Fast path: ordinary memory (addr >= 0). MMIO addresses are negative.
-        if addr >= 0 {
-            return self.rd_mem(addr);
-        }
-        match addr {
-            UART_CHAR_OUT_ADDR => 0,
-            UART_OUT_READY_ADDR => 1,
-            UART_CHAR_IN_ADDR => {
-                // Flush pending output so prompts appear before we block.
-                let _ = self.out.flush();
-                read_stdin_byte() as i32
+    fn wr(&mut self, addr: u32, val: i32) {
+        match decode(addr) {
+            Region::Ram(i) => unsafe {
+                *self.ram.get_unchecked_mut(i) = val;
+            },
+            Region::Rom(_) => {
+                // ROM is read-only on real hardware: writes are dropped.
+                self.rom_writes = self.rom_writes.saturating_add(1);
             }
-            UART_IN_READY_ADDR => {
-                if stdin_has_byte() {
-                    1
-                } else {
-                    0
-                }
-            }
-            _ => self.rd_mem(addr),
+            Region::Io(a) => self.io_write(a, val),
+            Region::Unmapped => {}
         }
     }
 
     #[inline(always)]
-    fn wr(&mut self, addr: i32, val: i32) {
-        if addr >= 0 {
-            let a = addr as usize;
-            if a >= self.mem.len() {
-                self.mem.resize(a + 1, 0);
-            }
-            unsafe {
-                *self.mem.get_unchecked_mut(a) = val;
-            }
-            return;
-        }
-        match addr {
-            UART_CHAR_OUT_ADDR => {
-                let _ = self.out.write_all(&[val as u8]);
-                if self.stream_out {
-                    let _ = self.out.flush();
+    fn io_write(&mut self, addr: u32, val: i32) {
+        if addr >= UART_BASE && (addr - UART_BASE) < UART_NREGS {
+            match addr - UART_BASE {
+                UART_RBR_THR => {
+                    let _ = self.out.write_all(&[val as u8]);
+                    if self.stream_out {
+                        let _ = self.out.flush();
+                    }
                 }
+                UART_LSR => {} // status register: writes ignored
+                off => self.uart_regs[off as usize] = val,
             }
-            // The other MMIO addresses ignore writes.
-            _ => {}
         }
+        // HALT_ADDR writes are caught as the D field in the run loop; a stray
+        // write here (without D=halt) is simply dropped.
     }
 
     fn should_trace(&self) -> bool {
@@ -139,17 +205,18 @@ impl Sim {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn trace_step(
         &mut self,
-        d: i32,
-        a: i32,
-        b: i32,
-        n: i32,
+        d: u32,
+        a: u32,
+        b: u32,
+        n: u32,
         va: i32,
         vb: i32,
         res: i32,
         branch: bool,
-        pc_next: i32,
+        pc_next: u32,
         notes: &[String],
     ) {
         if !self.should_trace() {
@@ -179,7 +246,7 @@ impl Sim {
         self.trace_count += 1;
     }
 
-    fn trace_halt(&mut self, d: i32) {
+    fn trace_halt(&mut self, d: u32) {
         if !self.should_trace() {
             return;
         }
@@ -199,7 +266,7 @@ impl Sim {
                 return RunResult::MaxCycles;
             }
             let pc = self.pc;
-            let d = self.rd_mem(pc);
+            let d = self.rd_mem(pc) as u32;
 
             if d == HALT_ADDR {
                 self.trace_halt(d);
@@ -207,9 +274,9 @@ impl Sim {
                 return RunResult::Halted;
             }
 
-            let a = self.rd_mem(pc + 1);
-            let b = self.rd_mem(pc + 2);
-            let n = self.rd_mem(pc + 3);
+            let a = self.rd_mem(pc.wrapping_add(1)) as u32;
+            let b = self.rd_mem(pc.wrapping_add(2)) as u32;
+            let n = self.rd_mem(pc.wrapping_add(3)) as u32;
 
             let va = self.rd_operand(a);
             let vb = self.rd_operand(b);
@@ -222,21 +289,13 @@ impl Sim {
                 // Trace-note construction is kept off the hot path: it only
                 // runs when tracing is enabled.
                 let mut notes: Vec<String> = Vec::new();
-                if a == UART_CHAR_IN_ADDR {
-                    notes.push(if va == 0 {
-                        "uart_in=0(EOF)".to_string()
-                    } else {
-                        format!("uart_in={}('{}')", va, esc_byte(va as u8))
-                    });
+                if is_uart_rx(a) {
+                    notes.push(uart_in_note(va));
                 }
-                if b == UART_CHAR_IN_ADDR {
-                    notes.push(if vb == 0 {
-                        "uart_in=0(EOF)".to_string()
-                    } else {
-                        format!("uart_in={}('{}')", vb, esc_byte(vb as u8))
-                    });
+                if is_uart_rx(b) {
+                    notes.push(uart_in_note(vb));
                 }
-                if d == UART_CHAR_OUT_ADDR {
+                if is_uart_tx(d) {
                     notes.push(format!("uart_out='{}'", esc_byte(result as u8)));
                 }
                 self.trace_step(d, a, b, n, va, vb, result, branch, pc_next, &notes);
@@ -247,14 +306,18 @@ impl Sim {
     }
 
     fn dump(&self) {
-        // Print every non-negative address with a nonzero value, in order.
-        // (The old HashMap also retained zero-valued program words, but the
-        // consumers of --dump only inspect specific addresses and treat absent
-        // ones as zero, so omitting zeros is equivalent.)
+        // Print every mapped address with a nonzero value, in order: ROM first,
+        // then RAM. (Consumers of --dump only inspect specific addresses and
+        // treat absent ones as zero, so omitting zeros is equivalent.)
         let mut out = io::BufWriter::new(io::stdout());
-        for (addr, &val) in self.mem.iter().enumerate() {
+        for (i, &val) in self.rom.iter().enumerate() {
             if val != 0 {
-                let _ = writeln!(out, "{} {}", addr, val);
+                let _ = writeln!(out, "{} {}", ROM_BASE as usize + i, val);
+            }
+        }
+        for (i, &val) in self.ram.iter().enumerate() {
+            if val != 0 {
+                let _ = writeln!(out, "{} {}", RAM_BASE as usize + i, val);
             }
         }
     }
@@ -265,21 +328,40 @@ enum RunResult {
     MaxCycles,
 }
 
-fn fmt_addr(a: i32) -> String {
+#[inline(always)]
+fn is_uart_rx(addr: u32) -> bool {
+    addr == UART_BASE + UART_RBR_THR
+}
+
+#[inline(always)]
+fn is_uart_tx(addr: u32) -> bool {
+    addr == UART_BASE + UART_RBR_THR
+}
+
+fn uart_in_note(v: i32) -> String {
+    if v == 0 {
+        "uart_in=0(EOF)".to_string()
+    } else {
+        format!("uart_in={}('{}')", v, esc_byte(v as u8))
+    }
+}
+
+fn fmt_addr(a: u32) -> String {
     if a == HALT_ADDR {
         "halt".to_string()
-    } else if a == UART_CHAR_OUT_ADDR {
-        "uart_out".to_string()
-    } else if a == UART_OUT_READY_ADDR {
-        "uart_out_ready".to_string()
-    } else if a == UART_CHAR_IN_ADDR {
-        "uart_in".to_string()
-    } else if a == UART_IN_READY_ADDR {
-        "uart_in_ready".to_string()
-    } else if a >= 0 && a < 0x10000 {
+    } else if a >= UART_BASE && (a - UART_BASE) < UART_NREGS {
+        match a - UART_BASE {
+            UART_RBR_THR => "uart_data".to_string(),
+            UART_LSR => "uart_lsr".to_string(),
+            off => format!("uart_r{}", off),
+        }
+    } else if a >= RAM_BASE && (a - RAM_BASE) < RAM_WORDS as u32 {
+        // RAM addresses print as RAM_BASE + offset for readability.
+        format!("ram+0x{:x}", a - RAM_BASE)
+    } else if a < ROM_WORDS as u32 {
         a.to_string()
     } else {
-        format!("0x{:x}", a as u32)
+        format!("0x{:x}", a)
     }
 }
 
@@ -308,8 +390,8 @@ fn read_stdin_byte() -> u8 {
 fn stdin_has_byte() -> bool {
     #[cfg(unix)]
     {
-        use std::os::unix::io::AsRawFd;
         use select_ffi::{FdSet, Timeval};
+        use std::os::unix::io::AsRawFd;
         let fd = io::stdin().as_raw_fd();
         unsafe {
             let mut rfds: FdSet = std::mem::zeroed();
@@ -406,7 +488,7 @@ unsafe fn select(nfds: i32, r: *mut FdSet, w: *mut FdSet, e: *mut FdSet, tv: *mu
 }
 
 fn usage() {
-    eprintln!("usage: sim <binary.bin> [--maxcycles N] [--dump] [--trace] [--trace-limit N]");
+    eprintln!("usage: sim <rom.bin> [--maxcycles N] [--dump] [--trace] [--trace-limit N]");
 }
 
 fn main() {
@@ -444,6 +526,15 @@ fn main() {
             }
             "--trace" => do_trace = true,
             "--dump" => do_dump = true,
+            // Accept --rom <file> as an explicit spelling of the positional arg.
+            "--rom" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("sim: --rom requires an argument");
+                    process::exit(1);
+                }
+                filename = Some(&args[i]);
+            }
             "--help" | "-h" => {
                 usage();
                 process::exit(0);

@@ -1,6 +1,6 @@
 ; lisp/repl.s -- program entry and the read/eval/print loop. Part of lisp.s.
 
-.org 0x200
+.org 0x40000000 + 0x200
 
 main:
     add heap_end, fromspace, semisize   ; arm the allocator before any cons

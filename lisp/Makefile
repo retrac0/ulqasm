@@ -15,6 +15,8 @@
 
 ULQAS ?= $(shell cd .. && cabal -v0 list-bin ulqas)
 SIM   ?= ../sim/sim
+MKROM ?= ../tools/mkrom.sh
+ROM_BOOT := ../rom/boot.s
 
 # The asm reader handles only the bootstrap subset (lists, symbols, fixnums,
 # quote, comments); rich syntax (strings, #\ chars, #x hex, dotted pairs) is read
@@ -40,7 +42,10 @@ CORE_SUITES := harness.lisp tests/core.lisp tests/control.lisp tests/tail.lisp t
 
 .PHONY: all run mandelbrot hanoi prng chess chess-demo test test-core meta-eval metacircular metacircular-demo metacircular-decimal debug edge-cases safe clean help
 
-all: $(BUILD)/lisp.bin
+# Default build produces the bootable ROM image (boot stub + lisp payload).
+ROM := $(BUILD)/rom-lisp.bin
+
+all: $(ROM)
 
 $(BUILD)/lisp.bin: $(MODULES) $(LIB_ALL) | $(BUILD)
 	$(ULQAS) $(DEBUG_FLAGS) lisp.s -o $@
@@ -51,69 +56,73 @@ $(BUILD)/lisp-debug.bin: $(MODULES) $(LIB_ALL) | $(BUILD)
 $(BUILD)/lisp-safe.bin: $(MODULES) $(LIB_ALL) | $(BUILD)
 	$(ULQAS) $(SAFE_FLAGS) lisp.s -o $@
 
+# ROM image: boot stub + payload, via the mkrom wrapper.
+$(BUILD)/rom-%.bin: $(BUILD)/%.bin $(ROM_BOOT) | $(BUILD)
+	ULQAS='$(ULQAS)' sh $(MKROM) $< $@
+
 $(BUILD):
 	mkdir -p $(BUILD)
 
 # Interactive REPL with the prelude preloaded. `cat prelude.lisp -` streams the
 # library forms first (their defined names echo once at startup), then forwards
 # the terminal's stdin so the session stays interactive.
-run: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat; } | $(SIM) $(BUILD)/lisp.bin
+run: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat; } | $(SIM) $(ROM)
 
 # Render the Mandelbrot set (takes a while -- it is fixed-point math in an
 # interpreted Lisp on a simulated one-instruction machine).
-mandelbrot: $(BUILD)/lisp.bin
-	cat mandelbrot.lisp | $(SIM) $(BUILD)/lisp.bin
+mandelbrot: $(ROM)
+	cat mandelbrot.lisp | $(SIM) $(ROM)
 
-hanoi: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat hanoi.lisp; } | $(SIM) $(BUILD)/lisp.bin
+hanoi: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat hanoi.lisp; } | $(SIM) $(ROM)
 
-prng: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat prng.lisp; } | $(SIM) $(BUILD)/lisp.bin
+prng: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat prng.lisp; } | $(SIM) $(ROM)
 
 # Minimax chess. `chess` loads the engine library and then forwards your
 # terminal to the REPL, so you can play: (new-game), (move "e2e4"),
 # (engine-move 3), ...  `chess-demo` is the non-interactive showcase: two
 # tactics puzzles then a short self-play opening.  Slow either way -- it is
 # alpha-beta search in an interpreted Lisp on a simulated one-instruction machine.
-chess: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat chess.lisp; cat; } | $(SIM) $(BUILD)/lisp.bin
+chess: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat chess.lisp; cat; } | $(SIM) $(ROM)
 
-chess-demo: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat chess.lisp; echo '(demo)'; } | $(SIM) $(BUILD)/lisp.bin
+chess-demo: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat chess.lisp; echo '(demo)'; } | $(SIM) $(ROM)
 
 # Self-checking suite: harness + prelude + every tests/*.lisp (last line is the
 # failure count, which must be 0).
-test: $(BUILD)/lisp.bin $(SUITES) harness.lisp prelude.lisp reader.lisp printer.lisp
-	sh run-tests.sh $(BUILD)/lisp.bin
+test: $(ROM) $(SUITES) harness.lisp prelude.lisp reader.lisp printer.lisp
+	sh run-tests.sh $(ROM)
 
 # Core builtins only (no prelude) -- smoke check for the bare REPL.
-test-core: $(BUILD)/lisp.bin
-	cat $(CORE_SUITES) | $(SIM) $(BUILD)/lisp.bin
+test-core: $(ROM)
+	cat $(CORE_SUITES) | $(SIM) $(ROM)
 
 # Metacircular evaluator demo (meval written in Lisp).
-meta-eval: $(BUILD)/lisp.bin
-	cat meta_eval.lisp | $(SIM) $(BUILD)/lisp.bin
+meta-eval: $(ROM)
+	cat meta_eval.lisp | $(SIM) $(ROM)
 
 # Classic McCarthy dynamic meta-evaluator with its own getc reader / putc
 # printer (symbols and lists only).  `metacircular` loads the program then
 # forwards your terminal to ITS read-eval-print loop; `metacircular-demo` is the
 # non-interactive showcase (sample object-level forms read by its own reader).
-metacircular: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat metacircular.lisp; cat; } | $(SIM) $(BUILD)/lisp.bin
+metacircular: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat metacircular.lisp; cat; } | $(SIM) $(ROM)
 
-metacircular-demo: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat metacircular.lisp metacircular-demo.in; } | $(SIM) $(BUILD)/lisp.bin
+metacircular-demo: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat metacircular.lisp metacircular-demo.in; } | $(SIM) $(ROM)
 
 # Just the decimal-arithmetic exercise (demos/decimal.lisp ported to this meta-eval).
-metacircular-decimal: $(BUILD)/lisp.bin $(LISP_BOOT)
-	{ $(LISP_READER) cat metacircular.lisp metacircular-decimal.in; cat; } | $(SIM) $(BUILD)/lisp.bin
+metacircular-decimal: $(ROM) $(LISP_BOOT)
+	{ $(LISP_READER) cat metacircular.lisp metacircular-decimal.in; cat; } | $(SIM) $(ROM)
 
-debug: $(BUILD)/lisp-debug.bin
+debug: $(BUILD)/rom-lisp-debug.bin
 	@echo "Built $(BUILD)/lisp-debug.bin (-DLISP_DEBUG=1)"
 
-edge-cases: $(BUILD)/lisp-debug.bin
-	cat edge_cases.lisp | $(SIM) $(BUILD)/lisp-debug.bin
+edge-cases: $(BUILD)/rom-lisp-debug.bin
+	cat edge_cases.lisp | $(SIM) $(BUILD)/rom-lisp-debug.bin
 
 safe: $(BUILD)/lisp-safe.bin
 	@echo "Built $(BUILD)/lisp-safe.bin (-DLISP_SAFE=1)"

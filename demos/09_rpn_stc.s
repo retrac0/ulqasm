@@ -13,7 +13,7 @@
 
 ; --- per-program data --------------------------------------------------
 
-.org 0x40
+.org RAM_BASE + 0x40
 ch:    .word 0
 acc:   .word 0
 isdig: .word 0
@@ -27,7 +27,7 @@ flag:  .word 0
 dig:   .word 0
 wi:    .word 0
 
-.org 0x80
+.org RAM_BASE + 0x80
 
 ; --- top level ---------------------------------------------------------
 

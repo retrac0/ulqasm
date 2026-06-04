@@ -9,7 +9,7 @@
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
-.org 0x40
+.org RAM_BASE + 0x40
 wlen:     .word 0
 wb0:      .word 0
 wb1:      .word 0
@@ -23,7 +23,7 @@ op:       .word 0
 dig:      .word 0
 wi:       .word 0
 
-.org 0x80
+.org RAM_BASE + 0x80
 main:
     jmp readl
 

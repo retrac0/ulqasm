@@ -208,13 +208,14 @@ renderLitpoolFromAsm ar = T.intercalate "\n" $
   case arLitpool ar of
     [] -> ["; (empty: no [literal] operands used)", ""]
     entries ->
-      header : map (renderOne (arLabels ar) (arWords ar)) entries ++ [""]
+      header : map (renderOne (arLabels ar) (arOrigin ar) (arWords ar)) entries ++ [""]
   where
     header = padR 32 "name" <> "  " <> padR 10 "addr" <> "  " <> padR 10 "word" <> "  key"
-    renderOne labels wordsArr (name, key) =
+    renderOne labels origin wordsArr (name, key) =
       let addr = M.findWithDefault (-1) name labels
-          wordVal = if addr >= 0 && addr < length wordsArr
-                       then wordsArr !! addr
+          ix = addr - origin
+          wordVal = if ix >= 0 && ix < length wordsArr
+                       then wordsArr !! ix
                        else 0
       in padR 32 name <> "  "
            <> padR 10 (if addr >= 0 then hex8 addr else "??")

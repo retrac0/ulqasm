@@ -1,10 +1,16 @@
 ; lisp/data.s -- interpreter state, GC bookkeeping, constants, the GC root
 ; block, and reader/printer scratch. Part of lisp.s (assemble that, not this).
 
-.org 0x40
+.org 0x40000000 + 0x40
+
+; RAM_BASE constant. Symbol object values are arena *offsets* (physical address
+; minus RAM_BASE) so they stay below `fixtag` (0x40000000) and remain
+; distinguishable from fixnums; this cell converts between a symbol value and
+; the physical arena address it names. See symbols.s / printer.s / primio.s.
+ram_base:     .word 0x40000000
 
 ; runtime state / GC bookkeeping (raw values -- NOT scanned as roots)
-sym_free:     .word SYMARENA      ; next free byte address in SYMARENA
+sym_free:     .word SYMARENA      ; next free byte address in SYMARENA (physical)
 sym_count:    .word 0             ; number of interned symbols
 usr_sym_min:  .word 0             ; first post-init symbol address: operators
                                   ; below this are special forms (set by init)

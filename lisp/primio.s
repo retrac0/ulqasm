@@ -60,9 +60,9 @@ do_symbol_to_chars:
     enter
     bz arg1, dsc_nil               ; nil is not a symbol
     bge arg1, fixtag, dsc_nil      ; fixnum/cons is not a symbol
-    nptr, arg1, zero               ; name base address (stable across GC)
+    add nptr, arg1, ram_base       ; symbol offset +RAM_BASE -> name address (stable across GC)
     ni, zero, zero
-    nacc, arg1, zero               ; length-walk pointer
+    nacc, nptr, zero               ; length-walk pointer (physical)
 dsc_len:
     ld nchr, nacc
     bz nchr, dsc_build

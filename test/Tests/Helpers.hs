@@ -1,6 +1,7 @@
 module Tests.Helpers
   ( assertErr
   , assertWords
+  , assertWordsOrigin
   , assertBinary
   , assertObject
   , assertSimMem
@@ -61,6 +62,19 @@ assertWords src expected = do
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))
     Right ar -> arWords ar @?= expected
+
+-- | Like 'assertWords' but also checks the flat-image origin (the address of
+--   @arWords !! 0@). The flat image begins at the lowest emitted address, so a
+--   leading @.org N@ yields origin N with no leading zero padding; internal
+--   gaps are still zero-filled.
+assertWordsOrigin :: Text -> Int -> [Int] -> Assertion
+assertWordsOrigin src expectedOrigin expected = do
+  r <- assembleText oisc32Target src [] M.empty
+  case r of
+    Left e -> assertFailure (T.unpack (formatAsmError e))
+    Right ar -> do
+      arOrigin ar @?= expectedOrigin
+      arWords ar @?= expected
 
 assertBinary :: Text -> [Word8] -> Assertion
 assertBinary src expected = do

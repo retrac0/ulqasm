@@ -294,14 +294,47 @@ data ListingEntry = ListingEntry
   , leSection :: !Text
   }
 
-encodeProgram :: Target -> [Parsed] -> M.Map Text Int -> Either AsmError ([Int], [ListingEntry])
+-- | Cap on the dense flat-image span (in words). RAM is 4 MW; a legitimate
+--   single image never exceeds it. Anything larger means a stray low address.
+maxFlatSpan :: Int
+maxFlatSpan = 0x80_0000  -- 8 MW, generous headroom over the 4 MW RAM window
+
+showHex' :: Int -> String
+showHex' n
+  | n < 0 = '-' : showIntAtBase 16 intToDigit (negate n) ""
+  | otherwise = showIntAtBase 16 intToDigit n ""
+
+-- | Encode to the flat image. Returns @(words, origin, listing)@ where the
+--   word list begins at @origin@ — the lowest emitted address — rather than at
+--   address 0. Padding from 0 would be ruinous once code lives at RAM_BASE
+--   (0x40000000): the list would hold a billion leading zeros. Internal gaps
+--   (between the lowest and highest emitted address) are still zero-filled, so
+--   @.org@/@.align@ holes inside the image are preserved. Programs whose lowest
+--   address is 0 (anything that includes core.s's boot trampoline) get
+--   @origin = 0@ and an unchanged image.
+encodeProgram :: Target -> [Parsed] -> M.Map Text Int -> Either AsmError ([Int], Int, [ListingEntry])
 encodeProgram tgt parsed labels = do
   (im, esRev) <- foldM step (IM.empty, []) parsed
-  let maxAddr = if IM.null im then -1 else fst (IM.findMax im)
-      arr
+  let (minAddr, maxAddr)
+        | IM.null im = (0, -1)
+        | otherwise = (fst (IM.findMin im), fst (IM.findMax im))
+      span' = maxAddr - minAddr + 1
+  -- Guard against a runaway flat image. The image is materialised as a dense
+  -- list over [minAddr..maxAddr], so a stray low address mixed with RAM_BASE
+  -- code (e.g. a forgotten `.org 0x40` instead of `.org RAM_BASE + 0x40`) would
+  -- otherwise allocate ~1e9 words and exhaust memory. A real single image never
+  -- spans more than RAM (4 MW); cap well above that.
+  when (maxAddr >= 0 && span' > maxFlatSpan) $
+    Left $
+      AsmError "" 0 $
+        "flat image span " <> T.pack (show span')
+          <> " words is too large (min addr 0x" <> T.pack (showHex' minAddr)
+          <> ", max addr 0x" <> T.pack (showHex' maxAddr)
+          <> "); a low .org is likely mixing with RAM_BASE code"
+  let arr
         | maxAddr < 0 = []
-        | otherwise = [IM.findWithDefault 0 a im | a <- [0 .. maxAddr]]
-  Right (arr, reverse esRev)
+        | otherwise = [IM.findWithDefault 0 a im | a <- [minAddr .. maxAddr]]
+  Right (arr, minAddr, reverse esRev)
   where
     wm = tWordMask tgt
     step (im, esRev) p = do
@@ -455,6 +488,9 @@ parseSymPlusAddend wm raw fp ln =
 
 data AsmResult = AsmResult
   { arWords :: [Int]
+  , arOrigin :: Int
+    -- ^ Address of @arWords !! 0@: the lowest emitted address. 0 unless the
+    --   program's lowest @.org@ is nonzero (e.g. a RAM_BASE payload).
   , arFlatLines :: [RawLine]
   , arListing :: [ListingEntry]
   , arLabels :: M.Map Text Int
@@ -498,9 +534,9 @@ assemble tgt src incDirs cliDefines = do
   case e of
     Left err -> return (Left err)
     Right (stmts, labels, flat, litpool) -> return $ do
-      (words1, listing) <- encodeProgram tgt stmts labels
+      (words1, origin, listing) <- encodeProgram tgt stmts labels
       let sections = sectionsFromListing listing
-      Right $ AsmResult words1 flat listing labels litpool sections
+      Right $ AsmResult words1 origin flat listing labels litpool sections
 
 -- | Compute (name, base, size) for each section from listing entries.
 --   Base is the minimum address; size is (maxAddr + 1 - base) within the

@@ -20,7 +20,7 @@
 
 ; --- per-program data -------------------------------------------------------
 
-.org 0x40
+.org RAM_BASE + 0x40
 arr:     .word 5, 3, 8, 1, 9   ; 5 elements at arr+0 .. arr+4
 
 i:       .word 0                ; index for print_array
@@ -31,7 +31,7 @@ val_b:   .word 0
 idx:     .word 0                ; scratch: arr_base + index
 idx2:    .word 0                ; scratch: arr_base + index + 1
 
-.org 0x80
+.org RAM_BASE + 0x80
 
 ; --- top level --------------------------------------------------------------
 

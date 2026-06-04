@@ -59,19 +59,21 @@
 ; recursive evaluator has ample room. Simulator memory is sparse, so unused
 ; regions cost nothing.
 
-%define DSTACK_TOP 0x5FFFF
-%define RSTACK_TOP 0x7FFFF
+; All regions are RAM-relative (RAM_BASE = 0x40000000). Spelled as literals
+; because %define substitution does not re-expand a define's body.
+%define DSTACK_TOP 0x4005FFFF        ; dstk top (0x40000..0x5FFFF, grows down)
+%define RSTACK_TOP 0x4007FFFF        ; rstk top (0x60000..0x7FFFF, grows down)
 
 %include "../lib/core.s"
 %include "../lib/stack.s"
 
-%define SYMLIST  0x3000
-%define SYMARENA 0x4000
-%define CONSHEAP 0x80000
+%define SYMLIST  0x40003000          ; interned-symbol address array
+%define SYMARENA 0x40004000          ; symbol name storage
+%define CONSHEAP 0x40080000          ; cons heap (grows up to RAM ceiling)
 
 ; --- interpreter data ------------------------------------------------------
 
-.org 0x40
+.org RAM_BASE + 0x40
 
 ; runtime state (mutated as the program runs)
 sym_free:     .word SYMARENA      ; next free byte address in SYMARENA
@@ -157,7 +159,7 @@ namebuf: .fill 40, 0
 
 ; --- code ------------------------------------------------------------------
 
-.org 0x200
+.org RAM_BASE + 0x200
 
 main:
     call init_syms

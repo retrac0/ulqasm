@@ -127,9 +127,11 @@ wordTests =
   , testCase "4-operand explicit n" $
       assertWords "0, 1, 2, 99" [0, 1, 2, 99]
   , testCase ".org shifts ip+4" $
-      assertWords ".org 4\n0, 1, 2" [0, 0, 0, 0, 0, 1, 2, 8]
-  , testCase ".org pads with zeros" $
-      assertWords ".org 2\n.word 7" [0, 0, 7]
+      assertWordsOrigin ".org 4\n0, 1, 2" 4 [0, 1, 2, 8]
+  , testCase ".org sets origin (no leading pad)" $
+      assertWordsOrigin ".org 2\n.word 7" 2 [7]
+  , testCase ".org internal gap zero-filled" $
+      assertWords ".word 1\n.org 4\n.word 7" [1, 0, 0, 7]
   , testCase "%define substitution" $
       assertWords "%define N 42\n.word N" [42]
   , testCase ".fill default zero" $
@@ -141,7 +143,7 @@ wordTests =
   , testCase "$ in .word at .org 0" $
       assertWords ".word $, $+1, $+2" [0, 1, 2]
   , testCase "$ in .word at .org 8" $
-      assertWords ".org 8\n.word $, $+4" [0,0,0,0,0,0,0,0, 8, 12]
+      assertWordsOrigin ".org 8\n.word $, $+4" 8 [8, 12]
   , testCase "$ in instruction operand evaluates to instruction addr" $
       assertWords "0, 1, 2, $+8" [0, 1, 2, 8]
   ]
