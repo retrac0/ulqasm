@@ -26,6 +26,13 @@
     ; --- list primitives ---
     DEF_OP sym_car,    ev_car
     DEF_OP sym_cdr,    ev_cdr
+    DEF_OP sym_cadr,   ev_cadr
+    DEF_OP sym_caddr,  ev_caddr
+    DEF_OP sym_cadddr, ev_cadddr
+    DEF_OP sym_cddr,   ev_cddr
+    DEF_OP sym_caar,   ev_caar
+    DEF_OP sym_cdar,   ev_cdar
+    DEF_OP sym_cdddr,  ev_cdddr
     DEF_OP sym_cons,   ev_consf
     DEF_OP sym_list,   ev_listf
     DEF_OP sym_setcdrbang, ev_setcdrbangf

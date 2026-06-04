@@ -11,13 +11,20 @@
   (cond ((null? l) 0)
         (else (+ 1 (length (cdr l)))))))
 
-(define append (lambda (a b)
+(define append2 (lambda (a b)
   (cond ((null? a) b)
-        (else (cons (car a) (append (cdr a) b))))))
+        (else (cons (car a) (append2 (cdr a) b))))))
 
-(define reverse (lambda (l)
-  (cond ((null? l) nil)
-        (else (append (reverse (cdr l)) (cons (car l) nil))))))
+; n-ary append: (append) -> (), (append l) -> l, else fold the lists pairwise.
+(define append (lambda ls
+  (cond ((null? ls) nil)
+        ((null? (cdr ls)) (car ls))
+        (else (append2 (car ls) (apply append (cdr ls)))))))
+
+(define reverse-acc (lambda (l acc)
+  (cond ((null? l) acc)
+        (else (reverse-acc (cdr l) (cons (car l) acc))))))
+(define reverse (lambda (l) (reverse-acc l nil)))
 
 (define memq (lambda (x l)
   (cond ((null? l) nil)
@@ -59,8 +66,17 @@
   (cond ((< n 0) (- 0 n))
         (else n))))
 
-(define max (lambda (a b) (if (> a b) a b)))
-(define min (lambda (a b) (if (< a b) a b)))
+(define max2 (lambda (a b) (if (> a b) a b)))
+(define min2 (lambda (a b) (if (< a b) a b)))
+(define max-list (lambda (l)
+  (cond ((null? (cdr l)) (car l))
+        (else (max2 (car l) (max-list (cdr l)))))))
+(define min-list (lambda (l)
+  (cond ((null? (cdr l)) (car l))
+        (else (min2 (car l) (min-list (cdr l)))))))
+; n-ary, at least one argument: (max 3 7 2) -> 7
+(define max (lambda ls (max-list ls)))
+(define min (lambda ls (min-list ls)))
 
 (define positive? (lambda (n) (> n 0)))
 (define negative? (lambda (n) (< n 0)))
@@ -99,5 +115,149 @@
 (define write-string (lambda (s)
   (cond ((null? s) nil)
         (else (begin (putc (car s)) (write-string (cdr s)))))))
+
+; ---------------------------------------------------------------------------
+; Tier 1: structural equality, eqv variants, and list combinators.
+; (cadr / caddr / cadddr / cddr are primitives -- see primops.s -- not here.)
+; ---------------------------------------------------------------------------
+
+; equal? -- structural (deep) equality. member/assoc above depend on it.
+; (Also in harness.lisp, for the prelude-less core suite; this copy makes the
+; prelude self-contained, e.g. for `make run`.)
+(define equal? (lambda (a b)
+  (cond ((eq? a b) true)
+        ((and (pair? a) (pair? b))
+         (and (equal? (car a) (car b)) (equal? (cdr a) (cdr b))))
+        ((and (number? a) (number? b)) (= a b))
+        (else nil))))
+
+(define memv (lambda (x l)
+  (cond ((null? l) nil)
+        ((eqv? x (car l)) l)
+        (else (memv x (cdr l))))))
+(define assv (lambda (x al)
+  (cond ((null? al) nil)
+        ((eqv? x (car (car al))) (car al))
+        (else (assv x (cdr al))))))
+
+(define last-pair (lambda (l)
+  (cond ((null? (cdr l)) l)
+        (else (last-pair (cdr l))))))
+(define last (lambda (l) (car (last-pair l))))
+
+(define take (lambda (l n)
+  (cond ((= n 0) nil)
+        ((null? l) nil)
+        (else (cons (car l) (take (cdr l) (- n 1)))))))
+(define drop (lambda (l n) (list-tail l n)))
+
+(define filter (lambda (pred l)
+  (cond ((null? l) nil)
+        ((pred (car l)) (cons (car l) (filter pred (cdr l))))
+        (else (filter pred (cdr l))))))
+(define remove (lambda (pred l)
+  (cond ((null? l) nil)
+        ((pred (car l)) (remove pred (cdr l)))
+        (else (cons (car l) (remove pred (cdr l)))))))
+(define find (lambda (pred l)
+  (cond ((null? l) nil)
+        ((pred (car l)) (car l))
+        (else (find pred (cdr l))))))
+(define any (lambda (pred l)
+  (cond ((null? l) nil)
+        ((pred (car l)) true)
+        (else (any pred (cdr l))))))
+(define every (lambda (pred l)
+  (cond ((null? l) true)
+        ((pred (car l)) (every pred (cdr l)))
+        (else nil))))
+(define count (lambda (pred l)
+  (cond ((null? l) 0)
+        ((pred (car l)) (+ 1 (count pred (cdr l))))
+        (else (count pred (cdr l))))))
+
+; reduce: (reduce f default lst). Empty -> default; else a left fold seeded with
+; the first element, applying (f elem acc).
+(define reduce (lambda (f default l)
+  (cond ((null? l) default)
+        (else (fold-left (lambda (acc x) (f x acc)) (car l) (cdr l))))))
+
+(define append-map (lambda (f l)
+  (cond ((null? l) nil)
+        (else (append (f (car l)) (append-map f (cdr l)))))))
+(define flatten (lambda (l)
+  (cond ((null? l) nil)
+        ((pair? (car l)) (append (flatten (car l)) (flatten (cdr l))))
+        (else (cons (car l) (flatten (cdr l)))))))
+
+(define range (lambda (lo hi)          ; the half-open interval [lo, hi)
+  (cond ((>= lo hi) nil)
+        (else (cons lo (range (+ lo 1) hi))))))
+(define iota (lambda (n) (range 0 n)))
+
+; ---------------------------------------------------------------------------
+; number <-> string.  A "string" here is a list of fixnum char codes (#\0 is 48),
+; so these build / consume ordinary lists.  string->number returns nil on a
+; non-numeric (or empty) input, R7RS-style.
+; ---------------------------------------------------------------------------
+(define digit->char (lambda (d)        ; 0..15 -> '0'..'9','a'..'f'
+  (cond ((< d 10) (+ d #\0))
+        (else (+ (- d 10) #\a)))))
+(define n->s-digits (lambda (n radix acc)   ; n > 0; prepend least-significant digit
+  (cond ((= n 0) acc)
+        (else (n->s-digits (quotient n radix) radix
+                           (cons (digit->char (mod n radix)) acc))))))
+(define n->s-radix (lambda (n radix)
+  (cond ((= n 0) (cons #\0 nil))
+        ((< n 0) (cons #\- (n->s-digits (- 0 n) radix nil)))
+        (else (n->s-digits n radix nil)))))
+; number->string: (number->string n) is decimal; (number->string n radix) is
+; base 2-16 (digits >9 are lowercase a-f), matching string->number's radix arg.
+(define number->string (lambda args
+  (n->s-radix (car args)
+              (if (null? (cdr args)) 10 (cadr args)))))
+
+; char->digit: value of a digit char in [0,15] (handles a-f / A-F), else -1.
+(define char->digit (lambda (c)
+  (cond ((and (>= c #\0) (<= c #\9)) (- c #\0))
+        ((and (>= c #\a) (<= c #\f)) (+ 10 (- c #\a)))
+        ((and (>= c #\A) (<= c #\F)) (+ 10 (- c #\A)))
+        (else -1))))
+(define s->n-digits? (lambda (s radix)   ; every char a valid digit < radix
+  (cond ((null? s) true)
+        (else (let ((d (char->digit (car s))))
+                (cond ((< d 0) nil)
+                      ((>= d radix) nil)
+                      (else (s->n-digits? (cdr s) radix))))))))
+(define s->n-acc (lambda (s radix acc)
+  (cond ((null? s) acc)
+        (else (s->n-acc (cdr s) radix (+ (* acc radix) (char->digit (car s))))))))
+(define s->n-prefix-radix (lambda (c)    ; radix for a #<c> prefix char, else 0
+  (cond ((or (= c #\x) (= c #\X)) 16)
+        ((or (= c #\b) (= c #\B)) 2)
+        ((or (= c #\o) (= c #\O)) 8)
+        ((or (= c #\d) (= c #\D)) 10)
+        (else 0))))
+(define s->n-signed (lambda (s radix)    ; optional leading '-' then radix digits
+  (cond ((null? s) nil)
+        ((= (car s) #\-)
+         (if (and (pair? (cdr s)) (s->n-digits? (cdr s) radix))
+             (- 0 (s->n-acc (cdr s) radix 0))
+             nil))
+        ((s->n-digits? s radix) (s->n-acc s radix 0))
+        (else nil))))
+(define s->n-with-radix (lambda (s radix)
+  (cond ((null? s) nil)
+        ; an embedded #x/#b/#o/#d prefix overrides the radix argument
+        ((and (= (car s) #\#) (pair? (cdr s))
+              (> (s->n-prefix-radix (cadr s)) 0))
+         (s->n-signed (cddr s) (s->n-prefix-radix (cadr s))))
+        (else (s->n-signed s radix)))))
+; string->number: (string->number s) parses decimal; (string->number s radix)
+; parses in base 2-16; an embedded #x/#b/#o/#d prefix overrides radix (R7RS-style).
+; Returns nil on malformed or empty input.
+(define string->number (lambda args
+  (s->n-with-radix (car args)
+                   (if (null? (cdr args)) 10 (cadr args)))))
 
 nil

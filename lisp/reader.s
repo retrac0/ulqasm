@@ -81,6 +81,8 @@ re_sharp:
     bnz deof, re_eof
     beq rc, [';'], re_sharp_scom
     beq rc, ['\\'], re_sharp_char
+    beq rc, ['x'], re_sharp_hex
+    beq rc, ['X'], re_sharp_hex
     set pptr, [str_err_sharp]
     jmp read_err
 re_sharp_scom:
@@ -269,6 +271,65 @@ rsc_emit:
     rets
 rsc_bad:
     set pptr, [str_err_char]
+    jmp read_err
+
+; re_sharp_hex: parse a #x / #X hexadecimal literal into a fixnum. The `#` and the
+; `x` have been seen (linepos sits at the `x`). An optional leading `-` is allowed
+; (#x-1f). At least one hex digit is required; an empty or malformed literal raises
+; str_err_sharp. Digits are [0-9A-Fa-f]; the run ends at whitespace, a delimiter,
+; or end of line -- the same terminators read_atom uses.
+re_sharp_hex:
+    inc linepos                    ; consume the x/X (nextns left it at linepos)
+    nsign, zero, zero
+    peek_ch rc
+    bne rc, ['-'], rsh_first
+    nsign, one, zero
+    inc linepos                    ; consume the sign
+rsh_first:
+    nacc, zero, zero
+    ni, zero, zero                 ; hex-digit count
+rsh_loop:
+    bge linepos, linelen, rsh_term
+    peek_ch rc
+    bz rc, rsh_term
+    beq rc, [' '], rsh_term
+    beq rc, ['('], rsh_term
+    beq rc, [')'], rsh_term
+    beq rc, ['\''], rsh_term
+    beq rc, [';'], rsh_term
+    beq rc, ['.'], rsh_term
+    blt rc, ['0'], rsh_bad
+    ble rc, ['9'], rsh_d09
+    blt rc, ['A'], rsh_bad
+    ble rc, ['F'], rsh_dau
+    blt rc, ['a'], rsh_bad
+    ble rc, ['f'], rsh_dal
+    jmp rsh_bad
+rsh_d09:
+    sub nchr, rc, ['0']
+    jmp rsh_acc
+rsh_dau:
+    sub nchr, rc, ['A']
+    add nchr, nchr, [10]
+    jmp rsh_acc
+rsh_dal:
+    sub nchr, rc, ['a']
+    add nchr, nchr, [10]
+rsh_acc:
+    mul nacc, nacc, [16]
+    add nacc, nacc, nchr
+    inc ni
+    inc linepos
+    jmp rsh_loop
+rsh_term:
+    bz ni, rsh_bad                 ; need at least one hex digit
+    bz nsign, rsh_emit
+    neg nacc, nacc
+rsh_emit:
+    tag_fixnum rv, nacc
+    rets
+rsh_bad:
+    set pptr, [str_err_sharp]
     jmp read_err
 
 ; char_name: namebuf holds a NUL-terminated character name; set nacc to its

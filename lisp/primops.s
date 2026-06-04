@@ -7,6 +7,17 @@ EVAL_UNARY1 ev_listq, do_listq
 EVAL_UNARY1 ev_zero,  do_zero
 EVAL_UNARY1 ev_fixnum, do_fixnum
 
+; cadr / caddr / cadddr / cddr -- the assembly compositions in primitives.s,
+; exposed as primitives (operator position only) so the prelude need not build
+; them from car/cdr. Each evaluates its one argument, then calls the subroutine.
+EVAL_UNARY1 ev_cadr,   cadr
+EVAL_UNARY1 ev_caddr,  caddr
+EVAL_UNARY1 ev_cadddr, cadddr
+EVAL_UNARY1 ev_cddr,   cddr
+EVAL_UNARY1 ev_caar,   caar
+EVAL_UNARY1 ev_cdar,   cdar
+EVAL_UNARY1 ev_cdddr,  cdddr
+
 ev_integer:
     jmp ev_fixnum
 ev_exactinteger:

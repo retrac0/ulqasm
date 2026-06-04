@@ -88,6 +88,13 @@ sym_modulo:   .word 0
 sym_when:     .word 0
 sym_unless:   .word 0
 sym_arrow:    .word 0
+sym_cadr:     .word 0
+sym_caddr:    .word 0
+sym_cadddr:   .word 0
+sym_cddr:     .word 0
+sym_caar:     .word 0
+sym_cdar:     .word 0
+sym_cdddr:    .word 0
 %ifeq LISP_DEBUG 1
 sym_trace_on: .word 0
 sym_trace_off:.word 0

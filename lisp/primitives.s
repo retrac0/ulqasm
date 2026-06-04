@@ -55,6 +55,26 @@ cddr:
     arg1, rv, zero
     call cdr
     rets
+caar:
+    enter
+    call car
+    arg1, rv, zero
+    call car
+    rets
+cdar:
+    enter
+    call car
+    arg1, rv, zero
+    call cdr
+    rets
+cdddr:
+    enter
+    call cdr
+    arg1, rv, zero
+    call cdr
+    arg1, rv, zero
+    call cdr
+    rets
 
 ; do_true: rv = true
 do_true:

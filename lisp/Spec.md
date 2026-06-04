@@ -26,6 +26,7 @@ Input is a sequence of **s-expressions** separated by whitespace.
 | `()` | empty list, read as `nil` |
 | `sym` | symbol |
 | `123`, `-5` | fixnum literal (decimal) |
+| `#x1f`, `#xFF`, `#x-10` | hexadecimal fixnum literal (`#x`/`#X`, optional `-`; digits `0-9a-fA-F`) |
 | `#\c` | character literal — reads as the **fixnum** char code (e.g. `#\A` → `65`) |
 | `#\space` … | named character: `space` 32, `newline` 10, `tab` 9, `return` 13, `null` 0, `delete` 127, `escape` 27, `backspace` 8, `alarm` 7 |
 | `"…"` | string literal — reads as `(quote (c1 c2 …))`, a list of fixnum-chars |
@@ -50,8 +51,10 @@ not `(`, `)`, `'`, `;`, or `.` (when used as a token delimiter). The token
 `nil` is read as the empty list. A lone `-` is the subtraction symbol, not a
 number.
 
-**Numbers** are optional `-` followed by digits. No floats, radix prefixes, or
-`+` sign.
+**Numbers** are an optional `-` followed by decimal digits, or a hexadecimal
+literal `#x…`/`#X…` (optional `-`, digits `0-9a-fA-F`; e.g. `#xFF` → 255,
+`#x-10` → −16). No floats and no `+` sign. `#x` is the only reader radix prefix
+(`#b`/`#o`/`#d` are accepted at runtime by `string->number`, not by the reader).
 
 **Limits:** token length ≤ **127**; input line ≤ **255** characters (excluding
 newline). Reader errors **halt** the program.
@@ -153,6 +156,7 @@ run after their body — a tail call through them is bounded by that single fram
 | `(null? e)` | `#t` if nil |
 | `(list? e)` | `#t` if proper list (host walk) |
 | `(car e)` / `(cdr e)` | Error if not a pair |
+| `(caar e)` … `(cdddr e)` | cxr compositions (assembly primitives): `caar`, `cadr`, `cdar`, `cddr`, `caddr`, `cdddr`, `cadddr` |
 | `(cons a b)` | New pair |
 | `(set-cdr! pair val)` | Mutate cdr; returns `val` |
 | `(eq? a b)` / `(eqv? a b)` | Identity |
@@ -179,10 +183,25 @@ run after their body — a tail call through them is bounded by that single fram
 
 ## Prelude (test bootstrap only)
 
-`prelude.lisp` defines `length`, `append`, `reverse`, `memq`, `assq`, `member`,
-`assoc`, `list-tail`, `list-ref`, `list-copy`, `make-list`, `abs`, `max`, `min`,
-parity and sign predicates, `boolean?`, `symbol?`, `map`, `for-each`, folds,
-`write-string` (emit a fixnum-char list as bytes), etc.
+`prelude.lisp` defines, in Lisp:
+
+- **Lists:** `length`, `append` (n-ary), `reverse`, `list-tail`, `list-ref`,
+  `list-copy`, `make-list`, `take`, `drop`, `last`, `last-pair`.
+- **Search:** `memq`, `memv`, `member`, `assq`, `assv`, `assoc`.
+- **Higher-order:** `map`, `for-each`, `fold-left`, `fold-right`, `reduce`,
+  `filter`, `remove`, `find`, `any`, `every`, `count`, `append-map`, `flatten`.
+  (Predicate/combiner args must be closures — primitives like `+` are
+  operator-position only and raise if passed as a value.)
+- **Numeric:** `abs`, `max`/`min` (n-ary), `range`, `iota`, parity and sign
+  predicates.
+- **Predicates:** `list?`, `boolean?`, `symbol?`, and **`equal?`** (structural;
+  also in `harness.lisp`, so the prelude is self-contained for `make run`).
+- **Text:** `write-string` (emit a fixnum-char list as bytes); `number->string`
+  and `string->number` convert between a fixnum and its fixnum-char-list spelling.
+  Both take an optional **radix** (base 2–16); `string->number` also honours an
+  embedded `#x`/`#b`/`#o`/`#d` prefix (which overrides the radix arg) and returns
+  `nil` on malformed input. `number->string` emits lowercase `a`–`f`.
+
 These are **not** loaded by the bare REPL.
 
 ## Testing
@@ -194,10 +213,11 @@ cabal test                 # includes the lisp-typed group
 ```
 
 The suites live in `lisp/tests/` (one file per feature: `core`, `numbers`,
-`lists`, `control`, `forms`, `tail`, `errors`). `harness.lisp` provides
-`equal?`, `assert`, and pass/fail counters; the run ends with `(results PASS
-FAIL)` and a final line of `0` on success. `tests/tail.lisp` is the
-proper-tail-call regression suite.
+`lists`, `control`, `forms`, `eval`, `strings`, `library`, `tail`, `errors`).
+`harness.lisp` provides `equal?`, `assert`, and pass/fail counters; the run ends
+with `(results PASS FAIL)` and a final line of `0` on success. `tests/tail.lisp`
+is the proper-tail-call regression suite; `tests/library.lisp` covers the prelude
+additions, cxr primitives, hex literals, and number/string conversion.
 
 ## R7RS conformance matrix (fixnum subset)
 
@@ -208,12 +228,12 @@ proper-tail-call regression suite.
 | 4.3 Macros | **omitted** | no `define-syntax` |
 | 5 Definitions | **partial** | top-level define; internal define (`letrec*` semantics) at the head of a body |
 | 6.1 Equivalence | **partial** | eq?/eqv?/equal? (equal? in prelude) |
-| 6.2 Numbers | **partial** | fixnums only; 30-bit wrap |
+| 6.2 Numbers | **partial** | fixnums only, 30-bit wrap; `#x` hex literals; `number->string`/`string->number` with radix 2–16 (prelude) |
 | 6.3 Booleans | **partial** | not, boolean? |
 | 6.4 Lists | **partial** | list, list?, set-cdr!, prelude helpers |
 | 6.5 Symbols | **partial** | symbol?, pair? |
 | Tail calls | **yes** | proper tail calls in all tail positions |
-| Strings/chars/vectors | **omitted** | no distinct types; `#\c`/`"…"` are reader sugar over fixnums / fixnum-lists |
+| Strings/chars/vectors | **omitted** | no distinct types; `#\c`/`"…"` are reader sugar over fixnums / fixnum-lists; `number->string`/`string->number` convert fixnums ↔ fixnum-char lists |
 
 ## Intentional divergences
 

@@ -87,6 +87,13 @@ init_syms:
     intern_sym sym_when,   s_when
     intern_sym sym_unless, s_unless
     intern_sym sym_arrow,  s_arrow
+    intern_sym sym_cadr,   s_cadr
+    intern_sym sym_caddr,  s_caddr
+    intern_sym sym_cadddr, s_cadddr
+    intern_sym sym_cddr,   s_cddr
+    intern_sym sym_caar,   s_caar
+    intern_sym sym_cdar,   s_cdar
+    intern_sym sym_cdddr,  s_cdddr
     usr_sym_min, sym_free, zero
     bind_sym sym_true, sym_true
     rets
