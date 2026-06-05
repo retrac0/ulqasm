@@ -25,7 +25,7 @@ ROM_BOOT := ../rom/boot.s
 # (use-lisp-reader), which flips the REPL to the Lisp reader for the rest of the
 # stream. $(LISP_READER) is that shell preamble; demos written in the bootstrap
 # subset (e.g. mandelbrot.lisp) do not need it.
-LISP_BOOT   := prelude.lisp reader.lisp printer.lisp
+LISP_BOOT   := prelude.lisp numerics.lisp reader.lisp printer.lisp
 LISP_READER  = cat $(LISP_BOOT); echo '(use-lisp-reader)';
 
 DEBUG_FLAGS :=
@@ -93,7 +93,7 @@ chess-demo: $(ROM) $(LISP_BOOT)
 
 # Self-checking suite: harness + prelude + every tests/*.lisp (last line is the
 # failure count, which must be 0).
-test: $(ROM) $(SUITES) harness.lisp prelude.lisp reader.lisp printer.lisp
+test: $(ROM) $(SUITES) harness.lisp prelude.lisp numerics.lisp reader.lisp printer.lisp
 	sh run-tests.sh $(ROM)
 
 # Core builtins only (no prelude) -- smoke check for the bare REPL.

@@ -43,3 +43,40 @@
 (assert 'add-fold-nested (+ (thru (+ 1 1)) (thru (* 2 5)) 100) 112)
 
 (test-end 'numbers)
+
+; --- bignums: the integer tower above the fixnum base -----------------------
+; Values past the 30-bit fixnum range (|n| > 536870911) promote to (*bignum*...)
+; automatically; results that fall back in range demote to fixnums.  Big LITERALS
+; work here because the suite reads through the Lisp reader (string->number),
+; whose generic + / * overflow into bignums.
+(test-begin 'bignums)
+
+(define big-fact (lambda (n acc) (if (= n 0) acc (big-fact (- n 1) (* acc n)))))
+
+(assert 'big-promote-pred  (bignum? (* 1000000 1000000)) true)
+(assert 'big-not-fixnum    (fixnum? (* 1000000 1000000)) nil)
+(assert 'big-is-number     (number? (* 1000000 1000000)) true)
+(assert 'big-is-integer    (integer? (* 1000000 1000000)) true)
+(assert 'big-mul-value     (* 1000000 1000000) 1000000000000)
+(assert 'big-literal       (bignum? 1000000000000) true)
+(assert 'big-add-overflow  (+ 536870911 1) 536870912)
+(assert 'big-add           (+ 999999999999 1) 1000000000000)
+(assert 'big-sub-demotes   (fixnum? (- 1000000000000 999999999999)) true)
+(assert 'big-sub-value     (- 1000000000000 999999999999) 1)
+(assert 'big-negative      (* -1000000 1000000) -1000000000000)
+(assert 'big-eq            (= (* 1000000 1000000) 1000000000000) true)
+(assert 'big-neq           (= (* 1000000 1000000) 1000000000001) nil)
+(assert 'big-lt            (< 999999999999 1000000000000) true)
+(assert 'big-gt            (> (* 1000000 1000001) (* 1000000 1000000)) true)
+(assert 'big-lt-neg        (< -1000000000000 0) true)
+(assert 'big-mixed-eq      (= (+ 1 (* 1000000 1000000)) 1000000000001) true)
+(assert 'big-zero?         (zero? (- (* 1000000 1000000) 1000000000000)) true)
+(assert 'big-fixnum-keeps  (fixnum? (+ 1 2)) true)
+; decimal rendering: '1' (49) then twelve '0' (48)
+(assert 'big-number->string (number->string 1000000000000)
+        (quote (49 48 48 48 48 48 48 48 48 48 48 48 48)))
+(assert 'big-roundtrip     (= (string->number (number->string (big-fact 18 1)))
+                              (big-fact 18 1)) true)
+(assert 'big-fact20        (big-fact 20 1) 2432902008176640000)
+
+(test-end 'bignums)

@@ -131,11 +131,12 @@ assertDemoLispFile maxCycles script expectedOutput = do
 
 assertLispTestSuite :: FilePath -> Int -> Assertion
 assertLispTestSuite dir maxCycles = do
-  harness <- readFile "lisp/harness.lisp"
-  prelude <- readFile "lisp/prelude.lisp"
-  names   <- sort . filter (".lisp" `isSuffixOf`) <$> listDirectory dir
-  suites  <- mapM (\n -> readFile (dir </> n)) names
-  let src = concat (harness : prelude : suites)
+  harness  <- readFile "lisp/harness.lisp"
+  prelude  <- readFile "lisp/prelude.lisp"
+  numerics <- readFile "lisp/numerics.lisp"
+  names    <- sort . filter (".lisp" `isSuffixOf`) <$> listDirectory dir
+  suites   <- mapM (\n -> readFile (dir </> n)) names
+  let src = concat (harness : prelude : numerics : suites)
   r <- assembleFile oisc32Target "lisp/lisp.s" ["demos"] M.empty
   case r of
     Left e -> assertFailure (T.unpack (formatAsmError e))

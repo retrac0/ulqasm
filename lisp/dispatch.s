@@ -58,8 +58,9 @@
     DEF_OP sym_gte,    ev_gte
     DEF_OP sym_zeroq,  ev_zero
     DEF_OP sym_numberq, ev_fixnum
-    DEF_OP sym_integerq, ev_integer
-    DEF_OP sym_exactintegerq, ev_exactinteger
+    ; integer? / exact-integer? are NOT dispatched here: they fall through to
+    ; ev_apply and resolve to the type-generic versions in numerics.lisp (which
+    ; recognise bignums too). The fixnum-only base predicate is `fixnum?`.
     ; --- I/O and apply ---
     DEF_OP sym_putc,   ev_putc
     DEF_OP sym_getc,   ev_getc

@@ -156,8 +156,12 @@
   (let ((cs (rdr-atom-chars)))
     (cond ((null? cs) (rdr-err (quote empty-token)))
           (else (let ((n (string->number cs)))
-                  (cond (n n)
-                        (else (rdr-name cs)))))))))
+                  ; A fixnum is an immediate and self-evaluates; a bignum is a
+                  ; (*bignum* ...) cons, so -- like a string literal -- it must be
+                  ; quoted or it would be evaluated as a combination.
+                  (cond ((null? n) (rdr-name cs))
+                        ((pair? n) (cons (quote quote) (cons n nil)))
+                        (else n))))))))
 
 (define rdr-atom-chars (lambda ()
   (let ((c (rdr-peek)))

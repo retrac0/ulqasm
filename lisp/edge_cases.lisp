@@ -9,13 +9,13 @@
 ; --- Handled runtime errors (raise -> REPL, no result printed) ----------------
 
 ; Type error: non-fixnum to +
-(+ 1 (quote a))
+(fx+ 1 (quote a))
 
 ; Type error: / on non-numbers
-(/ (quote x) 2)
+(fx/ (quote x) 2)
 
 ; Division by zero
-(/ 1 0)
+(fx/ 1 0)
 
 ; Apply non-function
 (define n 1)
@@ -44,6 +44,6 @@ never-defined
 )
 
 ; Session should still accept a final form:
-(+ 1 2)
+(fx+ 1 2)
 
 done

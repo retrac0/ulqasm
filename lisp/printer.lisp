@@ -19,7 +19,7 @@
 ; quadratic in append.
 (define pr-obj (lambda (x tail)
   (cond ((null? x) (append2 pr-nil-name tail))
-        ((number? x) (append2 (number->string x) tail))
+        ((number? x) (append2 (number->chars x) tail))      ; fixnum or bignum
         ((pair? x) (cons 40 (pr-seq x (cons 41 tail))))     ; ( ... )
         (else (append2 (symbol->chars x) tail)))))          ; symbol
 
@@ -58,7 +58,7 @@
                      (set! pr-depth (- pr-depth 1)))))))
 (define emit-dispatch (lambda (x)
   (cond ((null? x) (write-string pr-nil-name))
-        ((number? x) (write-string (number->string x)))
+        ((number? x) (write-string (number->chars x)))      ; fixnum or bignum
         ((pair? x) (begin (putc 40) (emit-seq x) (putc 41)))
         (else (write-string (symbol->chars x))))))
 (define emit-seq (lambda (x)

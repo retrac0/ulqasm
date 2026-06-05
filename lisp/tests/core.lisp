@@ -12,7 +12,7 @@
 (assert 'lambda-apply ((lambda (x) x) 99) 99)
 (assert 'variadic-lambda ((lambda x x) 3) '(3))
 (assert 'if-as-value
-  ((if nil (lambda (a b) (+ a b)) (lambda (a b) (* a b))) 3 4)
+  ((if nil (lambda (a b) (fx+ a b)) (lambda (a b) (fx* a b))) 3 4)
   12)
 
 (test-end 'core-primitives)
@@ -21,13 +21,13 @@
 
 (define id (lambda (x) x))
 (assert 'id-apply (id 99) 99)
-(define (dbl x) (+ x x))
+(define (dbl x) (fx+ x x))
 (assert 'define-shorthand (dbl 21) 42)
 ; A define whose value references another variable must bind the *named* var:
 ; evaluating the value walks symbols (clobbering the name register), so the
 ; binding has to be written under the saved name, not the last one looked up.
 (define def-base 7)
-(define def-next (+ def-base 1))
+(define def-next (fx+ def-base 1))
 (assert 'define-value-ref def-next 8)
 (assert 'define-no-clobber def-base 7)
 
@@ -39,32 +39,32 @@
 ; dropped: define extended a copy of the environment that was discarded when the
 ; define's own eval frame returned -- see define.s / Architecture.md on cenv.)
 (assert 'idef-sequential
-  ((lambda (x) (define y (* x 2)) (define z (+ y 1)) (+ y z)) 5)
+  ((lambda (x) (define y (fx* x 2)) (define z (fx+ y 1)) (fx+ y z)) 5)
   21)
 ; Each internal define sees the parameters and the earlier internal defines.
 (assert 'idef-param-ref
-  ((lambda (a) (define b (+ a 1)) (define c (* b b)) (list a b c)) 3)
+  ((lambda (a) (define b (fx+ a 1)) (define c (fx* b b)) (list a b c)) 3)
   '(3 4 16))
 ; Function-form internal define, self-recursive (letrec* semantics: the name is
 ; in scope within its own body).
 (assert 'idef-recursive
   ((lambda (n)
-     (define (loop i acc) (if (> i n) acc (loop (+ i 1) (+ acc i))))
+     (define (loop i acc) (if (fx> i n) acc (loop (fx+ i 1) (fx+ acc i))))
      (loop 1 0))
    10)
   55)
 ; Mutually recursive internal defines resolve each other (forward reference).
 (assert 'idef-mutual
   ((lambda (n)
-     (define (evn? k) (if (= k 0) 'yes (odd? (- k 1))))
-     (define (odd? k) (if (= k 0) 'no (evn? (- k 1))))
+     (define (evn? k) (if (fx= k 0) 'yes (odd? (fx- k 1))))
+     (define (odd? k) (if (fx= k 0) 'no (evn? (fx- k 1))))
      (evn? n))
    10)
   'yes)
 ; A value-form internal define may be a self-referential lambda.
 (assert 'idef-self-lambda
   ((lambda (n)
-     (define f (lambda (k) (if (= k 0) 1 (* k (f (- k 1))))))
+     (define f (lambda (k) (if (fx= k 0) 1 (fx* k (f (fx- k 1))))))
      (f n))
    5)
   120)
@@ -74,7 +74,7 @@
 (assert 'idef-no-leak idef-outer 100)
 ; Internal define is also allowed in a let body.
 (assert 'idef-in-let
-  (let ((p 2)) (define q (+ p 3)) (define r (* q 2)) (list p q r))
+  (let ((p 2)) (define q (fx+ p 3)) (define r (fx* q 2)) (list p q r))
   '(2 5 10))
 
 (test-end 'core-internal-define)
